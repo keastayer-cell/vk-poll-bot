@@ -62,12 +62,15 @@ class TeamSelection:
     history: list[list[list[str]]] = field(default_factory=list)
     previous: list[list[str]] | None = None
     chooser: Callable = secrets.choice
+    shown: list[list[list[str]]] = field(default_factory=list)
     teams: list[list[str]] = field(default_factory=list, init=False)
 
     def select(self, candidates: list, players: list[dict], score: Callable) -> list:
         # Keep the existing best balance exactly; variety never buys a weaker balance.
         best_score = min(score(candidate) for candidate in candidates)
-        excluded = partition(self.previous) if self.previous else None
+        excluded = {partition(teams) for teams in self.shown}
+        if self.previous:
+            excluded.add(partition(self.previous))
         options = {}
         for candidate in candidates:
             if score(candidate) != best_score:
@@ -75,9 +78,14 @@ class TeamSelection:
             groups = candidate[-1]
             ids = [[players[i]["id"] for i in group] for group in groups]
             key = partition(ids)
-            if key != excluded:
+            if key not in excluded:
                 options.setdefault(key, (groups, ids))
         if not options:
+            if self.shown:
+                raise NoAlternative(
+                    "⚠️ Все новые варианты с таким же качеством баланса уже показаны. "
+                    "Прежние составы сохранены."
+                )
             raise NoAlternative(
                 "⚠️ Другого распределения с таким же качеством баланса нет. "
                 "Прежние составы сохранены."

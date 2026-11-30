@@ -418,6 +418,107 @@ def test_only_final_lineup_is_recorded_once_on_close_and_survives_restart(tmp_pa
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("legacy", [False, True])
+def test_rebuild_never_cycles_to_a_shown_variant_even_after_restart(tmp_path, monkeypatch, legacy):
+    from vk_poll_bot import service
+    from vk_poll_bot.team_selection import TeamSelection, partition
+
+    monkeypatch.setattr(service, "TeamSelection", lambda **kwargs: TeamSelection(
+        **kwargs, chooser=lambda options: options[0],
+    ))
+
+    async def scenario():
+        bot = make_bot(tmp_path, total=10, keepers=2)
+        bot.state["team_history"] = [{
+            "poll_id": "previous-game", "poll_date": "2026-11-01",
+            "teams": [["3", "4", "5", "6"], ["7", "8", "9", "10"]],
+        }]
+        await message(bot, "/teams")
+        if legacy:
+            bot.poll.pop("team_variants", None)
+            bot.state["team_distribution"]["poll"].pop("team_variants", None)
+            bot.save()
+        seen = {partition(bot.state["team_distribution"]["teams"])}
+        for _ in range(6):
+            bot = PollService(bot.api, bot.settings, bot.repository)
+            await bot.restore_active_poll()
+            await message(bot, "/teams rebuild")
+            current = partition(bot.state["team_distribution"]["teams"])
+            assert current not in seen
+            seen.add(current)
+        assert len(bot.state["team_history"]) == 1
+
+    asyncio.run(scenario())
+
+
+def test_exhausted_variants_preserve_message_and_new_snapshot_resets_choices(tmp_path, monkeypatch):
+    from vk_poll_bot import service
+    from vk_poll_bot.team_selection import TeamSelection, partition
+
+    monkeypatch.setattr(service, "TeamSelection", lambda **kwargs: TeamSelection(
+        **kwargs, chooser=lambda options: options[0],
+    ))
+
+    async def scenario():
+        bot = make_bot(tmp_path, total=10, keepers=2)
+        await message(bot, "/teams")
+        seen = {partition(bot.state["team_distribution"]["teams"])}
+        # Eight equally rated fields have exactly C(7, 3) = 35 distinct partitions.
+        for _ in range(34):
+            await message(bot, "/teams rebuild")
+            current = partition(bot.state["team_distribution"]["teams"])
+            assert current not in seen
+            seen.add(current)
+        saved = deepcopy(bot.state)
+        deleted = list(bot.api.deleted)
+        await message(bot, "/teams rebuild")
+        assert bot.state == saved
+        assert bot.api.deleted == deleted
+        assert "уже показаны" in bot.api.sent[-1][1]
+        await message(bot, "/rating Игрок 3 7")
+        assert len(bot.poll["team_variants"]["teams"]) == 1
+        assert len(team_messages(bot.api)) == 36
+
+    asyncio.run(scenario())
+
+
+def test_failed_publication_keeps_unseen_choice_available_after_restart(tmp_path, monkeypatch):
+    from vk_poll_bot import service
+    from vk_poll_bot.team_selection import TeamSelection, partition
+
+    monkeypatch.setattr(service, "TeamSelection", lambda **kwargs: TeamSelection(
+        **kwargs, chooser=lambda options: options[0],
+    ))
+
+    async def scenario():
+        bot = make_bot(tmp_path, total=10, keepers=2)
+        await message(bot, "/teams")
+        original = partition(bot.state["team_distribution"]["teams"])
+        send = bot.api.send_message
+        failed = []
+
+        async def fail_new_lineup(peer_id, text, keyboard=None):
+            if text.startswith("⚽ КОМАНДА"):
+                failed.append(text)
+                raise VkApiError("messages.send", {"error_code": 6})
+            return await send(peer_id, text, keyboard)
+
+        monkeypatch.setattr(bot.api, "send_message", fail_new_lineup)
+        with pytest.raises(VkApiError):
+            await message(bot, "/teams rebuild")
+        assert bot.state["team_distribution"] is None
+        assert len(bot.poll["team_variants"]["teams"]) == 1
+        monkeypatch.setattr(bot.api, "send_message", send)
+        restored = PollService(bot.api, bot.settings, bot.repository)
+        await restored.restore_active_poll()
+        current = restored.state["team_distribution"]
+        assert partition(current["teams"]) != original
+        assert current["text"] == failed[0]
+        assert len(restored.poll["team_variants"]["teams"]) == 2
+
+    asyncio.run(scenario())
+
+
 def test_no_alternative_keeps_old_message_and_state(tmp_path, monkeypatch):
     from vk_poll_bot.team_selection import NoAlternative
 
@@ -468,6 +569,7 @@ def test_replacing_open_poll_records_final_lineup_before_new_poll(tmp_path):
         await message(bot, "/teams")
         final = deepcopy(bot.state["team_distribution"]["teams"])
         await bot.create_poll("2026-12-01", force=True)
+        assert "team_variants" not in bot.poll
         assert len(bot.state["team_history"]) == 1
         assert bot.state["team_history"][0]["teams"] == final
         assert bot.state["team_distribution"] is None

@@ -20,6 +20,7 @@ from .team_selection import (
     NoAlternative,
     TeamSelection,
     distribution_teams,
+    partition,
     valid_teams,
 )
 from .teams import (
@@ -149,8 +150,12 @@ class PollService:
     def prepare_teams(
         self, poll: dict, previous: list[list[str]] | None = None
     ) -> tuple[str, list[list[str]]]:
+        variants = poll.get("team_variants", {})
+        shown = (variants.get("teams", [])
+                 if variants.get("snapshot") == self.team_snapshot(poll) else [])
         selection = TeamSelection(
             history=[entry["teams"] for entry in self.state["team_history"]], previous=previous,
+            shown=shown,
         )
         text = teams_text(
             poll, self.state["players"],
@@ -159,11 +164,23 @@ class PollService:
         )
         return text, selection.teams
 
+    def remember_team_variant(self, poll: dict, snapshot: dict | None, teams: list) -> None:
+        if snapshot is None or snapshot != self.team_snapshot(poll) or not valid_teams(teams):
+            return
+        variants = poll.get("team_variants", {})
+        if variants.get("snapshot") != snapshot:
+            variants = {"snapshot": snapshot, "teams": []}
+            poll["team_variants"] = variants
+        if partition(teams) not in {partition(item) for item in variants["teams"]}:
+            variants["teams"].append(deepcopy(teams))
+
     async def publish_teams(
         self, poll: dict, text: str, teams: list[list[str]] | None = None
     ) -> None:
         sent = await self._send(self.settings.peer_id, text)
         poll["teams_requested"] = True
+        if teams is not None:
+            self.remember_team_variant(poll, self.team_snapshot(poll), teams)
         self.state["team_distribution"] = {
             "snapshot": self.team_snapshot(poll), "poll": deepcopy(poll), "text": text,
             "message_id": sent.message_id,
@@ -219,6 +236,10 @@ class PollService:
                 return
             except ValueError as error:
                 text = str(error)
+            if previous is not None:
+                # Seed the current lineup on upgrade, before its message is removed.
+                # The poll keeps this across restarts and retries of failed publication.
+                self.remember_team_variant(poll, distribution["snapshot"], previous)
         distribution["invalidated"] = True
         distribution["reason"] = reason
         distribution["rebuild"] = rebuild

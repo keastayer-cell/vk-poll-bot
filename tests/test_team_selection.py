@@ -83,6 +83,29 @@ def test_no_alternative_when_only_team_labels_change():
     assert not selection.teams
 
 
+def test_shown_variants_are_excluded_before_preference_for_previous_games():
+    roster = players(8)
+    groups = [
+        [(0, 1, 2, 3), (4, 5, 6, 7)],
+        [(0, 1, 4, 5), (2, 3, 6, 7)],
+        [(0, 2, 4, 6), (1, 3, 5, 7)],
+    ]
+    variants = [[[str(i) for i in team] for team in variant] for variant in groups]
+    # History prefers the second variant, then the first. Excluding only the last
+    # lineup cycles between them forever, even though a third balanced one exists.
+    selection = TeamSelection(
+        history=[variants[0]], previous=variants[1], shown=variants[:2],
+        chooser=lambda options: options[0],
+    )
+    candidates = [(0, variant) for variant in groups]
+    candidates.append((1, [(0, 1, 6, 7), (2, 3, 4, 5)]))
+    selection.select(candidates, roster, lambda candidate: candidate[0])
+    assert partition(selection.teams) == partition(variants[2])
+
+    with pytest.raises(NoAlternative, match="уже показаны"):
+        TeamSelection(shown=variants).select(candidates, roster, lambda candidate: candidate[0])
+
+
 def test_read_legacy_lineup_from_saved_rows_without_guessing_duplicate_names():
     roster = players(12, [1, 2, 3, 4] * 3)
     directory = {p["id"]: p for p in roster}
