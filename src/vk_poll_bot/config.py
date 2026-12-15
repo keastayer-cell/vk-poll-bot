@@ -73,6 +73,7 @@ class Settings:
     enable_scheduler: bool
     rating_owner_id: int = DEFAULT_RATING_OWNER_ID
     team_separate_pair: tuple[str, ...] = ()
+    tournament_dir: Path | None = None
 
     @property
     def initial_schedule(self) -> dict:
@@ -140,6 +141,7 @@ def load_settings(base_dir: str | Path = ".") -> Settings:
         admin_ids=admin_ids,
         rating_owner_id=rating_owner_id,
         team_separate_pair=pair,
+        tournament_dir=Path(os.environ["TOURNAMENT_DIR"]) if os.getenv("TOURNAMENT_DIR") else None,
         timezone=os.getenv("TIMEZONE", "Europe/Moscow").strip() or "Europe/Moscow",
         yes_threshold=threshold,
         poll_question=os.getenv("POLL_QUESTION", "Идете?").strip() or "Идете?",

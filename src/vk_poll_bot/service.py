@@ -33,6 +33,7 @@ from .teams import (
     teams_text,
 )
 from .text_tables import player_row
+from .tournament import APP_ID, create_tournament, tournament_keyboard
 from .votes import (
     add_manual_vote,
     counts,
@@ -688,6 +689,39 @@ class PollService:
                         "teams": deepcopy(teams)})
         del history[:-HISTORY_LIMIT]
 
+    def _create_tournament(self, poll: dict) -> str | None:
+        directory = getattr(self.settings, "tournament_dir", None)
+        archive = self.state["attendance"]["polls"].get(poll["poll_id"])
+        distribution = self.state.get("team_distribution")
+        if not directory or not archive or not distribution:
+            return None
+        if distribution.get("snapshot") != self.team_snapshot(poll):
+            return None
+        teams = distribution_teams(distribution)
+        if not teams or len(teams) != 3:
+            return None
+        return create_tournament(directory, poll, distribution, teams, archive, self.settings)
+
+    async def _send_poll_result(self, poll: dict) -> None:
+        peer = self.settings.peer_id
+        text = f"Голосование закрыто.\n{format_status(poll, self.settings.yes_threshold)}"
+        try:
+            key = self._create_tournament(poll)
+        except (OSError, ValueError, KeyError) as error:
+            self.logger.error("Не удалось создать турнир: %s", error)
+            await self._notify_admins("Опрос закрыт, но не удалось сохранить составы турнира.")
+            key = None
+        if key:
+            try:
+                await self.api.send_message(peer, text, tournament_keyboard(key))
+                return
+            except VkApiError as error:
+                if error.code not in (100, 911, 912):
+                    raise
+                self.logger.warning("VK отклонил кнопку турнира: %s", error.code)
+                text += f"\n🏆 Открыть турнир: https://vk.com/app{APP_ID}#cup={key}"
+        await self._send(peer, text)
+
     async def close_poll(self) -> None:
         async with self.lock:
             poll = self.poll
@@ -704,10 +738,7 @@ class PollService:
             except Exception as error:
                 self.logger.warning("Не удалось открепить закрытый опрос: %s", error)
             try:
-                await self._send(
-                    self.settings.peer_id,
-                    f"Голосование закрыто.\n{format_status(poll, self.settings.yes_threshold)}",
-                )
+                await self._send_poll_result(poll)
             except Exception as error:
                 self.logger.warning("Не удалось отправить итог закрытого опроса: %s", error)
             self.state["current_poll"] = None
