@@ -72,6 +72,7 @@ class Settings:
     data_dir: Path
     enable_scheduler: bool
     rating_owner_id: int = DEFAULT_RATING_OWNER_ID
+    team_separate_pair: tuple[str, ...] = ()
 
     @property
     def initial_schedule(self) -> dict:
@@ -109,6 +110,13 @@ def load_settings(base_dir: str | Path = ".") -> Settings:
     rating_owner_id = _integer("RATING_OWNER_ID", str(DEFAULT_RATING_OWNER_ID))
     if rating_owner_id <= 0:
         raise ValueError("RATING_OWNER_ID должен быть положительным")
+    separate_pair = os.getenv("TEAM_SEPARATE_PAIR", "").strip()
+    pair = tuple(value.strip() for value in separate_pair.split(",")) if separate_pair else ()
+    if pair and (
+        len(pair) != 2 or len(set(pair)) != 2
+        or any(not key.isascii() or not key.isdecimal() or key.startswith("0") for key in pair)
+    ):
+        raise ValueError("TEAM_SEPARATE_PAIR: укажите два разных положительных VK ID через запятую")
     admin_ids = _int_list("ADMIN_IDS")
     if not admin_ids:
         logging.getLogger(__name__).warning(
@@ -131,6 +139,7 @@ def load_settings(base_dir: str | Path = ".") -> Settings:
         api_version=os.getenv("VK_API_VERSION", "5.199").strip() or "5.199",
         admin_ids=admin_ids,
         rating_owner_id=rating_owner_id,
+        team_separate_pair=pair,
         timezone=os.getenv("TIMEZONE", "Europe/Moscow").strip() or "Europe/Moscow",
         yes_threshold=threshold,
         poll_question=os.getenv("POLL_QUESTION", "Идете?").strip() or "Идете?",

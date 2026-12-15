@@ -137,6 +137,9 @@ class PollService:
             return None
         snapshot = {"poll_id": poll["poll_id"], "players": roster,
                     "kit_colors": "black_white_red"}
+        pair = getattr(self.settings, "team_separate_pair", ())
+        if pair and set(pair) <= {player["id"] for player in roster}:
+            snapshot["separate_pair"] = sorted(pair)
         if len(roster) == 16:
             snapshot["lineup_format"] = "full_squads"
         elif len(roster) in {14, 15} and sum(p["position"] == "field" for p in roster) == 12:
@@ -161,6 +164,7 @@ class PollService:
             poll, self.state["players"],
             lower_is_stronger=self.state.get("rating_order") == "lower",
             selection=selection,
+            separate_pair=getattr(self.settings, "team_separate_pair", ()),
         )
         return text, selection.teams
 
@@ -876,17 +880,21 @@ class PollService:
                             "Не удалось однозначно связать гостя с участником беседы. "
                             "Укажите VK ID участника вместо ФИО."
                         )
+                    player = players[key]
                     if command == "/rating":
-                        if players[key].get("position") == "goalkeeper":
-                            raise ValueError(
-                                "Вратарей пока не оцениваем. Рейтинг только для полевых."
-                            )
-                        players[key]["position"] = "field"
-                        players[key]["rating"] = rating
-                    else:
-                        players[key]["position"] = position
+                        if player.get("position") == "goalkeeper":
+                            player["keeper_rating"] = rating
+                        else:
+                            player["position"] = "field"
+                            player["rating"] = rating
+                    elif position != player.get("position"):
+                        player["position"] = position
                         if position == "goalkeeper":
-                            players[key]["rating"] = None
+                            if player.get("rating") is not None:
+                                player["field_rating"] = player["rating"]
+                            player["rating"] = None
+                        else:
+                            player["rating"] = player.pop("field_rating", player.get("rating"))
                     self.state["players"] = players
                     self.save()
                     reason = (

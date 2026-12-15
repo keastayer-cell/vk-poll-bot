@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from fractions import Fraction
 from functools import lru_cache
 from itertools import combinations
 from math import lcm
@@ -61,12 +62,15 @@ def link_guest_players(players: dict, members: dict[str, str]) -> list[str]:
         if (existing.get("position") and guest.get("position")
                 and existing["position"] != guest["position"]):
             continue
-        if (existing.get("rating") is not None and guest.get("rating") is not None
-                and existing["rating"] != guest["rating"]):
+        rating_keys = ("rating", "field_rating", "keeper_rating")
+        if any(existing.get(key) is not None and guest.get(key) is not None
+               and existing[key] != guest[key] for key in rating_keys):
             continue
         merged = {**guest, **existing, "name": name}
-        if existing.get("rating") is None:
-            merged["rating"] = guest.get("rating")
+        for key in rating_keys:
+            if existing.get(key) is None and key in guest:
+                merged[key] = guest[key]
+        merged.setdefault("rating", None)
         if not existing.get("position") and guest.get("position"):
             merged["position"] = guest["position"]
         aliases = [*guest.get("aliases", []), guest["name"],
@@ -119,11 +123,66 @@ def poll_players(poll: dict, players: dict) -> list[dict]:
         seen.add(key)
         result.append({"id": key, "name": player.get("name", name), "rating": rating,
                        "position": position})
+    keepers = [player for player in result if player["position"] == "goalkeeper"]
+    if len(keepers) == 1:
+        keeper = keepers[0]
+        keeper["rating"] = players[keeper["id"]].get("keeper_rating")
     return result
 
 
+class TeamRules:
+    def __init__(self, pair: tuple[str, ...], keeper: dict | None):
+        self.pair = frozenset(pair)
+        self.keeper = keeper
+        self.keeper_units = (
+            rating_units(keeper["rating"]) if keeper and keeper["rating"] is not None else None
+        )
+
+    def allows(self, groups, players):
+        return all(not self.pair <= {players[i]["id"] for i in group} for group in groups)
+
+    def keeper_plan(self, teams, sums):
+        allowed = [
+            i for i, team in enumerate(teams)
+            if not self.pair or not self.pair <= {*team, self.keeper["id"]}
+        ]
+        if self.keeper_units is None:
+            return 0, allowed[0]
+
+        def spread(index):
+            averages = [
+                Fraction(total + self.keeper_units, len(team) + 1) if i == index
+                else Fraction(total, len(team))
+                for i, (team, total) in enumerate(zip(teams, sums))
+            ]
+            return max(averages) - min(averages)
+
+        return min((spread(i), i) for i in allowed)
+
+
+def choose_groups(candidates, players, field_score, selection, rules):
+    if not candidates:
+        raise ValueError("Невозможно распределить игроков из заданной пары по разным командам.")
+    score = field_score
+    if rules and rules.keeper_units is not None:
+        units = [rating_units(player["rating"]) for player in players]
+
+        @lru_cache(maxsize=None)
+        def team(group):
+            return [players[i]["id"] for i in group], sum(units[i] for i in group)
+
+        def score(candidate):
+            ids, sums = zip(*(team(group) for group in candidate[-1]))
+            spread, _ = rules.keeper_plan(ids, sums)
+            return spread, *field_score(candidate)
+
+    return (selection.select(candidates, players, score) if selection
+            else min(candidates, key=score)[-1])
+
+
 def balanced_teams(
-    players: list[dict], team_size: int = 5, *, selection: TeamSelection | None = None
+    players: list[dict], team_size: int = 5, *, selection: TeamSelection | None = None,
+    rules: TeamRules | None = None,
 ) -> list[list[dict]]:
     if team_size not in {4, 5, 6} or len(players) not in {2 * team_size, 3 * team_size}:
         raise ValueError("Нужны две или три равные команды.")
@@ -142,6 +201,8 @@ def balanced_teams(
         for second in second_choices:
             third = tuple(i for i in remaining if i not in second)
             groups = [first, second] + ([third] if third else [])
+            if rules and rules.pair and not rules.allows(groups, players):
+                continue
             totals = [sum(units[i] for i in group) for group in groups]
             spread = max(totals) - min(totals)
             if minimum_spread is None or spread < minimum_spread:
@@ -163,13 +224,13 @@ def balanced_teams(
     def score(candidate):
         return candidate[1], candidate[0], candidate[2]
 
-    best_groups = (selection.select(candidates, players, score) if selection else
-                   min(candidates, key=score)[-1])
+    best_groups = choose_groups(candidates, players, score, selection, rules)
     return [[players[i] for i in group] for group in best_groups]
 
 
 def balanced_three_with_substitutes(
-    players: list[dict], *, selection: TeamSelection | None = None
+    players: list[dict], *, selection: TeamSelection | None = None,
+    rules: TeamRules | None = None,
 ) -> list[list[dict]]:
     if len(players) not in {13, 14}:
         raise ValueError("Для трёх неравных составов нужны 13 или 14 полевых")
@@ -198,6 +259,8 @@ def balanced_three_with_substitutes(
                 continue
             third = tuple(i for i in remaining if i not in second)
             groups = [five, second, third]
+            if rules and rules.pair and not rules.allows(groups, players):
+                continue
             values = [metrics(group) for group in groups]
             averages = [value[0] for value in values]
             # Every larger squad must also be at least as strong per player.
@@ -220,13 +283,13 @@ def balanced_three_with_substitutes(
     def score(candidate):
         return candidate[1], candidate[0], candidate[2]
 
-    best_groups = (selection.select(candidates, players, score) if selection else
-                   min(candidates, key=score)[-1])
+    best_groups = choose_groups(candidates, players, score, selection, rules)
     return [[players[i] for i in group] for group in best_groups]
 
 
 def balanced_with_substitutes(
-    players: list[dict], *, selection: TeamSelection | None = None
+    players: list[dict], *, selection: TeamSelection | None = None,
+    rules: TeamRules | None = None,
 ) -> list[list[dict]]:
     """Balance two squads, with the larger squad at least as strong per player."""
     if not 8 <= len(players) <= 16:
@@ -241,6 +304,8 @@ def balanced_with_substitutes(
     for large in combinations(indices, large_size):
         small = tuple(i for i in indices if i not in large)
         groups = [large, small]
+        if rules and rules.pair and not rules.allows(groups, players):
+            continue
         profiles = [tuple(r for r in sorted(
             (units[i] for i in group), reverse=True
         ) for _ in range(scale // len(group))) for group in groups]
@@ -258,14 +323,13 @@ def balanced_with_substitutes(
     def score(candidate):
         return candidate[1], candidate[0]
 
-    best_groups = (selection.select(candidates, players, score) if selection else
-                   min(candidates, key=score)[-1])
+    best_groups = choose_groups(candidates, players, score, selection, rules)
     return [[players[i] for i in group] for group in best_groups]
 
 
 def teams_text(
     poll: dict, players: dict, *, lower_is_stronger: bool = False,
-    selection: TeamSelection | None = None,
+    selection: TeamSelection | None = None, separate_pair: tuple[str, ...] = (),
 ) -> str:
     total = sum(v.get("choice") == "yes" for v in poll.get("voters", {}).values())
     total += len(poll.get("manual_yes_voters", {}))
@@ -295,20 +359,35 @@ def teams_text(
         return ("Нужны от 8 до 16 полевых. "
                 f"Сейчас игроков: {total}, полевых: {len(fields)}, "
                 f"вратарей: {len(keepers)}. Проверьте роли игроков.")
+    pair = separate_pair if set(separate_pair) <= {p["id"] for p in roster} else ()
+    keeper = keepers[0] if len(keepers) == 1 else None
+    if keeper and keeper["rating"] is not None:
+        if not valid_rating(keeper["rating"]) or (lower_is_stronger and keeper["rating"] > 4):
+            raise ValueError(f"Проверьте рейтинг вратаря: {keeper['name']}.")
+        keeper = {**keeper, "rating": -keeper["rating"] if lower_is_stronger else keeper["rating"]}
+    elif keeper and keeper["id"] not in pair:
+        keeper = None
+    rules = TeamRules(pair, keeper) if pair or keeper else None
     six_a_side = len(fields) == 12 and len(keepers) < 2
     starters = 6 if six_a_side else 4
     if total == 16:
-        teams = balanced_with_substitutes(fields, selection=selection)
+        teams = balanced_with_substitutes(fields, selection=selection, rules=rules)
     elif six_a_side:
-        teams = balanced_teams(fields, team_size=6, selection=selection)
+        teams = balanced_teams(fields, team_size=6, selection=selection, rules=rules)
     elif len(fields) in {13, 14}:
-        teams = balanced_three_with_substitutes(fields, selection=selection)
+        teams = balanced_three_with_substitutes(fields, selection=selection, rules=rules)
     elif len(fields) in {8, 12}:
-        teams = balanced_teams(fields, team_size=4, selection=selection)
+        teams = balanced_teams(fields, team_size=4, selection=selection, rules=rules)
     elif len(fields) in {10, 15}:
-        teams = balanced_teams(fields, team_size=5, selection=selection)
+        teams = balanced_teams(fields, team_size=5, selection=selection, rules=rules)
     else:
-        teams = balanced_with_substitutes(fields, selection=selection)
+        teams = balanced_with_substitutes(fields, selection=selection, rules=rules)
+    keeper_team = None
+    if keeper:
+        _, keeper_team = rules.keeper_plan(
+            [[p["id"] for p in team] for team in teams],
+            [sum(rating_units(p["rating"]) for p in team) for team in teams],
+        )
     sections = []
     for number, team in enumerate(teams, 1):
         team = [{**p, "rating": original_ratings[p["id"]]} for p in team]
@@ -325,16 +404,29 @@ def teams_text(
                       "\n".join(player_row(p) for p in ordered[:starters]) +
                       ("\n\nЗамены\n" + "\n".join(player_row(p) for p in ordered[starters:])
                        if len(ordered) > starters else ""))
+        keeper_line = ""
+        rated_count = len(team)
+        if number - 1 == keeper_team:
+            assigned = keepers[0]
+            keeper_line = f"🧤 Вратарь: {assigned['name']}"
+            if assigned["rating"] is not None:
+                total_rating += assigned["rating"]
+                rated_count += 1
+                keeper_line += f" · рейтинг {format_rating(assigned['rating'])}"
+            keeper_line += "\n"
         sections.append(
             f"⚽ КОМАНДА {number} · {len(team)} полевых\n{TEAM_KITS[number - 1]}\n" +
-            game_format +
+            keeper_line + game_format +
             f"Сумма {format_rating(total_rating)} · "
-            f"Средний всего состава {total_rating / len(team):.2f}".replace(".", ",") + "\n" +
+            f"Средний всего состава {total_rating / rated_count:.2f}".replace(".", ",") + "\n" +
             "Рейтинг │ ФИО\n────────────────────\n" + lineup
         )
-    if keepers:
+    if keepers and keeper_team is None:
         sections.append("🧤 Вратари (распределите сами):\n" +
                         "\n".join(player_row(p) for p in keepers))
-    else:
+        if pair and any(p["id"] in pair for p in keepers):
+            names = [p["name"] for p in roster if p["id"] in pair]
+            sections.append(f"При назначении вратарей разведите по командам: {' и '.join(names)}.")
+    elif not keepers:
         sections.append("🧤 Вратари не записались. Кто встанет в ворота — решите сами.")
     return "\n\n".join(sections)

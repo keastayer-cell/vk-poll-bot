@@ -70,3 +70,15 @@ def test_invalid_rating_owner_is_rejected(monkeypatch, tmp_path):
         monkeypatch.setenv("RATING_OWNER_ID", value)
         with pytest.raises(ValueError, match="RATING_OWNER_ID"):
             load_settings(tmp_path)
+
+
+def test_team_separation_config_uses_two_distinct_ids(monkeypatch, tmp_path):
+    import pytest
+
+    configure_env(monkeypatch)
+    monkeypatch.setenv("TEAM_SEPARATE_PAIR", " 123, 456 ")
+    assert load_settings(tmp_path).team_separate_pair == ("123", "456")
+    for value in ("123", "123,123", "123,-456", "123,456,789"):
+        monkeypatch.setenv("TEAM_SEPARATE_PAIR", value)
+        with pytest.raises(ValueError, match="TEAM_SEPARATE_PAIR"):
+            load_settings(tmp_path)

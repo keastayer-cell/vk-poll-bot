@@ -11,6 +11,8 @@ def player_row(player: dict) -> str:
     """
     if player.get("position") == "goalkeeper":
         value = "🧤"
+        if player.get("keeper_rating") is not None:
+            value += f" {format_rating(player['keeper_rating'])}"
     else:
         rating = player.get("rating")
         if rating is None:

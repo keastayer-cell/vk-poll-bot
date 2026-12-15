@@ -8,6 +8,7 @@ from vk_poll_bot.api import SentMessage, VkApiError
 from vk_poll_bot.models import new_poll_state
 from vk_poll_bot.service import PollService
 from vk_poll_bot.storage import JsonStateRepository
+from vk_poll_bot.team_selection import partition
 
 
 def make_bot(tmp_path, total=11, api=None, keepers=2):
@@ -621,4 +622,42 @@ def test_twelve_fields_two_keepers_replace_saved_sixes_with_three_fours(tmp_path
         await message(restored, "/teams")
         assert len(team_messages(bot.api)) == 2
         assert not restored.state["team_history"]
+    asyncio.run(scenario())
+
+
+def test_rated_keeper_and_separate_pair_apply_to_every_rebuild(tmp_path):
+    async def scenario():
+        bot = make_bot(tmp_path, total=12, keepers=1)
+        bot.settings.team_separate_pair = ("2", "3")
+        bot.state["rating_order"] = "lower"
+        for key, rating in zip(range(2, 13), [2] * 5 + [3] * 5 + [4]):
+            bot.state["players"][str(key)]["rating"] = rating
+        await message(bot, "/rating Игрок 1 1", private=True)
+
+        shown = set()
+        for command in ("/teams", "/teams rebuild", "/teams rebuild"):
+            await message(bot, command)
+            distribution = bot.state["team_distribution"]
+            teams = distribution["teams"]
+            assert [len(team) for team in teams] == [6, 5]
+            assert partition(teams) not in shown
+            shown.add(partition(teams))
+            assert all(not {"2", "3"} <= set(team) for team in teams)
+            black, white = distribution["text"].split("⚽ КОМАНДА 2")
+            assert "🧤 Вратарь:" not in black
+            assert "🧤 Вратарь: Игрок 1 · рейтинг 1" in white
+            assert distribution["text"].count("Средний всего состава 2,50") == 2
+
+    asyncio.run(scenario())
+
+
+def test_second_rated_keeper_keeps_manual_assignment(tmp_path):
+    async def scenario():
+        bot = make_bot(tmp_path, total=12, keepers=2)
+        await message(bot, "/rating Игрок 1 9", private=True)
+        await message(bot, "/rating Игрок 2 8", private=True)
+        await message(bot, "/teams")
+        assert "🧤 Вратари (распределите сами):" in team_messages(bot.api)[-1]
+        assert "🧤 Вратарь:" not in team_messages(bot.api)[-1]
+
     asyncio.run(scenario())

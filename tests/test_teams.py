@@ -291,15 +291,19 @@ def test_admin_private_ratings_persist_and_sync_preserves_them(tmp_path):
         await message("/rating 20 1", sender=21, peer=21)
         await message("/rating 20 8", peer=settings.peer_id)
         assert bot.state["players"]["20"]["rating"] == 8
+        await message("/rating 21 5,5")
+        await message("/position 21 вратарь")
         await message("/position 21 вратарь")
         await message("/rating 21 9")
         assert bot.state["players"]["21"]["rating"] is None
+        assert bot.state["players"]["21"]["field_rating"] == 5.5
+        assert bot.state["players"]["21"]["keeper_rating"] == 9
         assert bot.state["players"]["21"]["position"] == "goalkeeper"
         await message("/players sync")
         assert bot.state["players"]["21"]["position"] == "goalkeeper"
         await message("/players")
         assert player_row({"name": "Иван Иванов", "rating": 8}) in api.sent[-1][1]
-        assert "🧤 │ Пётр Петров" in api.sent[-1][1]
+        assert "🧤 9 │ Пётр Петров" in api.sent[-1][1]
         assert "guest:" not in api.sent[-1][1]
         assert "другие имена" not in api.sent[-1][1]
 
@@ -307,9 +311,21 @@ def test_admin_private_ratings_persist_and_sync_preserves_them(tmp_path):
                    if peer == settings.peer_id)
         restored = PollService(api, settings, repository)
         assert restored.state["players"] == bot.state["players"]
+        bot = restored
+        await message("/position 21 полевой")
+        await message("/position 21 полевой")
+        assert bot.state["players"]["21"]["rating"] == 5.5
+        await message("/position 21 вратарь")
+        assert bot.state["players"]["21"]["keeper_rating"] == 9
         await restored.create_poll("2026-10-08")
         await restored.close_poll()
         assert restored.state["players"] == bot.state["players"]
+        bot = restored
+        await message("/position 21 полевой")
+        await message("/position 21 полевой")
+        assert bot.state["players"]["21"]["rating"] == 5.5
+        await message("/position 21 вратарь")
+        assert bot.state["players"]["21"]["keeper_rating"] == 9
 
     asyncio.run(scenario())
 

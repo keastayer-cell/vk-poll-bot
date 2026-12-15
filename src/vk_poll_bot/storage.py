@@ -101,6 +101,9 @@ def import_player_registry(repository: JsonStateRepository, source: Path) -> int
         if not isinstance(player, dict) or not isinstance(player.get("name"), str):
             raise ValueError(f"Некорректный игрок: {key}")
         position = player.get("position")
+        if any(field in player and not valid_rating(player[field])
+               for field in ("field_rating", "keeper_rating")):
+            raise ValueError(f"Некорректный сохранённый рейтинг: {key}")
         if position not in {"field", "goalkeeper"} or (
             position == "field" and not valid_rating(player.get("rating"))
         ) or (position == "goalkeeper" and player.get("rating") is not None):
