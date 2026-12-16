@@ -24,6 +24,7 @@ def test_three_teams_once(tmp_path, manual):
         await bot.close_poll()
         config = json.loads((tmp_path / f"{key}.json").read_text())
         assert config["teams"] == team_ids
+        assert config["admins"] == sorted(set(bot.settings.admin_ids))
         assert config["keepers"] == ["Игрок 1", "Игрок 2"]
         assert 15 in config["members"] and 15 not in config["eligible"]
         assert 1 in config["eligible"]

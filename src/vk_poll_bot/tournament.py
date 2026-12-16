@@ -51,6 +51,7 @@ def create_tournament(
         "owner": settings.rating_owner_id,
         "members": sorted(members | set(settings.admin_ids) | {settings.rating_owner_id}),
         "eligible": sorted(eligible),
+        "admins": sorted(set(settings.admin_ids)),
         "players": [[names[uid] for uid in team] for team in teams],
         "teams": teams,
         "keepers": [p["name"] for p in keepers],
