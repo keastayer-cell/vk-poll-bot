@@ -1,0 +1,795 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Турнир дня · 10 декабря</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #151d2a;
+      --muted: #546479;
+      --line: #dce3eb;
+      --mint: #9ff2ca;
+      --pitch: #132d37;
+      --blue: #075abe;
+      background: #edf2f6;
+      color: var(--ink);
+      font: 15px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-variant-numeric: tabular-nums;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    body, h1, h2, p { margin: 0; }
+    main {
+      width: min(100%, 440px);
+      margin: 20px auto;
+      background: white;
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      overflow: hidden;
+    }
+    header, .row, .kit, .undo, .tabs { display: flex; align-items: center; }
+    header, .row { justify-content: space-between; gap: 8px; }
+    header { padding: 16px; min-height: 80px; }
+    h1 { font-size: 21px; letter-spacing: -.02em; }
+    h2 { font-size: 19px; margin: 3px 0 14px; }
+    .secondary { color: var(--muted); font-size: 13px; }
+    button {
+      font: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      min-height: 44px;
+      border: 0;
+      border-radius: 11px;
+      padding: 10px 12px;
+      color: inherit;
+      background: transparent;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    button:disabled { opacity: .48; cursor: default; }
+    button:enabled:active { opacity: .74; }
+    button:focus-visible { outline: 3px solid #3494f6; outline-offset: -3px; }
+    .pitch { background: var(--pitch); color: white; padding: 15px 16px 16px; }
+    .match-line { font-size: 13px; color: #d4e7eb; min-height: 24px; }
+    .match-line strong { color: var(--mint); }
+    .kit { gap: 7px; white-space: nowrap; }
+    .kit svg { width: 19px; height: 19px; flex-shrink: 0; }
+    #teams { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+    .team {
+      position: relative;
+      background: #284650;
+      padding: 16px 2px 12px;
+      border: 2px solid transparent;
+      font-size: 15px;
+    }
+    .team .kit { flex-direction: column; gap: 9px; }
+    .team .kit svg { width: 40px; height: 40px; }
+    .team:enabled:hover, .neutral:hover { background: #355a65; }
+    .team[aria-pressed="true"] { background: #204b47; border-color: var(--mint); }
+    .team:disabled { opacity: .7; }
+    .order {
+      position: absolute;
+      top: 5px;
+      right: 5px;
+      width: 20px;
+      line-height: 20px;
+      border-radius: 50%;
+      background: var(--mint);
+      color: #10352d;
+      font-size: 13px;
+    }
+    .order:empty { display: none; }
+    #open-board { width: 100%; margin-top: 14px; min-height: 48px; font-size: 16px; }
+    #open-board:disabled { opacity: 1; color: #c8dce0; background: #203d48; font-weight: 500; }
+    .board {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 20px minmax(0, 1fr);
+      gap: 8px 2px;
+      align-items: center;
+      margin: 12px 0;
+      text-align: center;
+    }
+    .board .kit { justify-content: center; font-weight: 600; font-size: 16px; }
+    .board .kit svg { width: 23px; height: 23px; }
+    .score { font-size: clamp(54px, 17vw, 70px); line-height: 1.1; font-weight: 750; }
+    .separator { font-size: 38px; color: #98b4bd; }
+    .primary { background: var(--mint); color: #10352d; }
+    .goal { min-height: 54px; font-size: 18px; font-weight: 700; }
+    .undo { gap: 6px; padding-inline: 2px; font-size: 13px; color: #e2f1f3; }
+    .neutral { background: #2e4d57; }
+    .change { color: #d4e7eb; display: block; margin: 4px auto -8px; font-size: 13px; }
+    .confirm { text-align: center; }
+    .confirm .row { margin-top: 12px; }
+    .confirm button { flex: 1; }
+    .tabs { padding: 0 16px; gap: 18px; border-bottom: 1px solid var(--line); }
+    .tabs button {
+      min-height: 48px;
+      padding-inline: 0;
+      color: var(--muted);
+      border-radius: 0;
+      border-bottom: 2px solid transparent;
+    }
+    .tabs button[aria-pressed="true"] { color: var(--blue); border-color: var(--blue); }
+    .panel { padding: 8px 14px 16px; }
+    table { font-size: 14px; width: 100%; border-collapse: collapse; text-align: center; }
+    th, td { padding: 11px 2px; white-space: nowrap; }
+    th { font-size: 12px; font-weight: 500; color: var(--muted); }
+    th:first-child, td:first-child { text-align: left; }
+    td:last-child { font-weight: 750; font-size: 16px; }
+    tbody tr, .entry + .entry { border-top: 1px solid var(--line); }
+    .entry { padding: 12px 0; }
+    .entry .secondary { margin-bottom: 4px; }
+    .players { margin-top: 8px; word-spacing: 10px; }
+    .result { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; }
+    .result .kit:last-child { justify-self: end; }
+    .result strong { font-size: 17px; }
+    .status { text-align: center; color: #c8e2e7; font-size: 13px; }
+    .status:not(:empty) { margin-top: 10px; }
+    .hint { font-size: 12px; color: var(--muted); margin-top: 6px; }
+    .error { background: #fee6df; padding: 14px; color: #771812; }
+    .edit { color: var(--blue); padding: 0 4px; margin: -6px 0; }
+    .edit:hover { text-decoration: underline; }
+    #finish-cup, #reopen-cup { display: block; width: calc(100% - 28px); margin: 0 14px 14px; background: #eef3f6; }
+    #closed-note { font-size: 14px; color: #d4e7eb; margin-top: 4px; }
+    dialog {
+      border: none;
+      border-radius: 16px;
+      color: var(--ink);
+      width: min(390px, calc(100% - 24px));
+      padding: 20px;
+    }
+    dialog::backdrop { background: rgb(6 22 32 / 55%); }
+    dialog h2 { margin-top: 0; }
+    dialog .actions { display: flex; gap: 8px; margin-top: 18px; }
+    .actions button { flex: 1; background: #edf2f6; }
+    .actions .save { background: var(--pitch); color: white; }
+    .correction { display: grid; grid-template-columns: minmax(0,1fr) 44px 40px 44px; align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+    .correction select { font: inherit; font-weight: 600; color: inherit; margin-right: 8px; background: white; border: 1px solid var(--line); padding: 6px; border-radius: 8px; min-width: 0; height: 44px; }
+    .correction button { background: #edf2f6; font-size: 21px; padding: 0; }
+    .correction output { text-align: center; font-weight: 700; font-size: 19px; }
+    @media (max-width: 460px) {
+      :root { background: white; }
+      main { margin: 0 auto; border: 0; border-radius: 0; }
+    }
+    @media (max-width: 365px) {
+      dialog { padding: 14px; }
+      .correction select { font-size: 14px; }
+      .pitch, header { padding-inline: 11px; }
+      #teams { gap: 6px; }
+      .team { font-size: 14px; }
+      .order { top: 3px; right: 3px; width: 17px; line-height: 17px; font-size: 12px; }
+      .panel { padding-inline: 9px; }
+      table { font-size: 13px; }
+      .tabs { gap: 13px; }
+      .kit { gap: 4px; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Турнир дня</h1>
+      <p id="cup-date" class="secondary">10 декабря 2026 · Тестовая игра</p>
+    </div>
+  </header>
+  <div id="error" class="error" role="alert" hidden></div>
+  <p id="readonly" class="secondary" style="padding: 0 16px 12px" hidden>Только просмотр</p>
+  <section class="pitch" aria-label="Матч">
+    <div class="row match-line">
+      <strong id="number"></strong>
+      <span id="rest"></span>
+    </div>
+    <p id="closed-note" hidden></p>
+    <div id="choose">
+      <h2 id="pick-title">Кто играет?</h2>
+      <div id="teams" role="group" aria-labelledby="pick-title"></div>
+      <button id="open-board" class="primary" disabled>Выбери две команды</button>
+    </div>
+    <div id="live" hidden>
+      <div class="board">
+        <div id="left"></div><span></span><div id="right"></div>
+        <div class="score" id="score-left"></div>
+        <span class="separator">:</span>
+        <div class="score" id="score-right"></div>
+        <button class="primary goal" id="goal-left">+ Гол</button>
+        <span></span>
+        <button class="primary goal" id="goal-right">+ Гол</button>
+      </div>
+      <div class="row" id="controls">
+        <button id="undo" class="undo">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+               stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 5 3 11l6 6M3 11h11a6 6 0 0 1 6 6v2"/>
+          </svg>Отменить гол
+        </button>
+        <button class="neutral" id="end">Завершить матч</button>
+      </div>
+      <button class="change" id="change">Изменить команды</button>
+      <div class="confirm" id="confirm" hidden>
+        <strong>Сбросить счёт этого матча?</strong>
+        <div class="row">
+          <button id="back">Вернуться</button>
+          <button class="primary" id="accept">Сменить команды</button>
+        </div>
+      </div>
+    </div>
+    <p id="status" role="status" class="status"></p>
+  </section>
+  <nav class="tabs" aria-label="Разделы турнира">
+    <button data-view="table" aria-pressed="true">Таблица</button>
+    <button data-view="matches" aria-pressed="false">Матчи</button>
+    <button data-view="squads" aria-pressed="false">Составы</button>
+  </nav>
+  <div class="panel" id="table">
+    <table aria-label="Итоги завершённых матчей">
+      <thead>
+        <tr><th>Команда</th><th>И</th><th>В</th><th>Н</th><th>П</th><th>Мячи</th><th>О</th></tr>
+      </thead>
+      <tbody id="standings"></tbody>
+    </table>
+    <p class="hint">За победу 3 очка, за ничью 1. В таблице только завершённые матчи.</p>
+  </div>
+  <div class="panel" id="matches" hidden></div>
+  <div class="panel" id="squads" hidden></div>
+  <button id="finish-cup" hidden>Завершить турнир</button>
+  <button id="reopen-cup" hidden>Возобновить турнир</button>
+</main>
+<dialog id="editor" aria-labelledby="edit-title">
+  <h2 id="edit-title"></h2>
+  <div id="corrections"></div>
+  <div class="actions">
+    <button id="cancel-edit">Отмена</button>
+    <button class="save" id="apply-edit">Сохранить</button>
+  </div>
+</dialog>
+<dialog id="closing" aria-labelledby="close-title">
+  <h2 id="close-title">Завершить турнир?</h2>
+  <p>После завершения только Антон сможет исправлять результаты и возобновить турнир.</p>
+  <div class="actions">
+    <button id="cancel-close">Отмена</button>
+    <button class="save" id="apply-close">Завершить</button>
+  </div>
+</dialog>
+<script src="local-preview.js"></script>
+<script>
+"use strict";
+
+const teams = [
+  {name: "Чёрные", color: "#14171d", players: []},
+  {name: "Белые", color: "#fafbff", players: []},
+  {name: "Красные", color: "#e9454c", players: []}
+];
+let selection = [];
+const storageKey = "vk-poll-bot:trial:2026-12-10:v1";
+const el = id => document.getElementById(id);
+let state;
+let snapshot;
+
+// The local preview and the authenticated server use separate storage.
+let remote = null;
+let busy = false;
+let poll = null;
+let changingTeams = false;
+const launch = location.search.slice(1);
+function requestedCup() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  return params.get("cup") ?? "latest";
+}
+let cup = requestedCup();
+// Explicit sandbox only. Never fall back to it on a denied or failed API call.
+const demo = cup === "demo";
+const api = "./state";
+function canPlay() {
+  return demo || localTrial || !!remote?.control;
+}
+async function sync(kind, next, message) {
+  if (busy || (!kind && poll)) return;
+  if (kind) poll?.abort();
+  const request = new AbortController();
+  if (!kind) poll = request;
+  const timer = setTimeout(() => request.abort(), 9000);
+  busy = !!kind;
+  if (kind) document.querySelector("main").inert = true;
+  try {
+    const response = await fetch(api + "?cup=" + encodeURIComponent(cup), {
+      method: kind ? "POST" : "GET",
+      headers: {"X-VK-Launch": launch, "Content-Type": "application/json"},
+      body: kind ? JSON.stringify({kind, rev:snapshot, state:next}) : undefined,
+      signal: request.signal
+    });
+    const conflict = response.status === 409;
+    if (!response.ok && !conflict) {
+      if (response.status === 403) throw Error("Открой турнир из тестовой беседы ВК.");
+      throw Error("Не удалось обновить турнир.");
+    }
+    const result = await response.json();
+    if (!kind && request.signal.aborted) return;
+    if (snapshot === result.rev && !kind) {
+      if (!el("error").dataset.conflict) el("error").hidden = true;
+      return;
+    }
+    const interrupted = !kind && (el("editor").open || el("closing").open || changingTeams);
+    changingTeams = false;
+    el("error").hidden = true;
+    delete el("error").dataset.conflict;
+    const finished = state && (state.matches.length !== result.state.matches.length ||
+                              state.closed !== result.state.closed);
+    dismissDialogs();
+    if (cup !== "latest" && cup !== result.cup) throw Error("Турнир не найден.");
+    cup = result.cup;
+    if (result.date) {
+      const date = new Date(result.date + "T12:00:00Z");
+      const label = date.toLocaleDateString("ru-RU", {day:"numeric", month:"long", year:"numeric", timeZone:"UTC"});
+      el("cup-date").textContent = label;
+      document.title = "Турнир дня · " + label;
+    }
+    remote = result;
+    ownerPreview = result.owner;
+    state = result.state;
+    snapshot = result.rev;
+    teams.forEach((team, i) => { team.players = result.players[i]; });
+    renderSquads();
+    document.querySelector("main").hidden = false;
+    el("readonly").hidden = state.closed || result.control;
+    el("status").textContent = conflict ? "" : message || "";
+    render();
+    renderResults();
+    if (finished) showView("table");
+    if (conflict || interrupted) {
+      showError("Другой участник обновил турнир. Твоё изменение не сохранено. Проверь счёт.");
+      el("error").dataset.conflict = "true";
+    }
+  } catch (error) {
+    if (!kind && busy) return;
+    dismissDialogs();
+    showError(error.name === "Error" ? error.message : "Нет связи. Проверь счёт после подключения.");
+  } finally {
+    clearTimeout(timer);
+    if (!kind) poll = null;
+    else {
+      busy = false;
+      document.querySelector("main").inert = false;
+    }
+  }
+}
+const localTrial = location.protocol === "file:";
+let ownerPreview = false;
+async function startTrial() {
+  if (window.localPreview) {
+    teams.forEach((team, i) => { team.players = window.localPreview.players[i]; });
+    renderSquads();
+  }
+  // The private local launcher supplies a random key for this preview tab only.
+  // File storage belongs to this browser. VK will require a server-side identity check.
+  if (localTrial) {
+    const keyName = storageKey + ":owner";
+    try {
+      const key = location.hash.slice(1) || sessionStorage.getItem(keyName);
+      if (location.hash) history.replaceState(null, "", location.href.split("#")[0]);
+      if (key && /^[0-9a-f]{64}$/.test(key)) {
+        const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(key));
+        const digest = Array.from(new Uint8Array(bytes), n => n.toString(16).padStart(2,"0")).join("");
+        ownerPreview = digest === window.localPreview?.ownerDigest;
+        if (ownerPreview) sessionStorage.setItem(keyName, key);
+      }
+    } catch {
+      ownerPreview = false;
+      load();
+      showError("Не удалось открыть доступ владельца. Проверь настройки браузера.");
+      return;
+    }
+  }
+  load();
+}
+function canEditResults() {
+  return state.closed ? ownerPreview : canPlay();
+}
+
+function kit(id) {
+  const team = teams[id];
+  return `<span class="kit">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M8 3c.6 3.8 7.4 3.8 8 0l6 3-2.4 5-2.6-1v11H7V10l-2.6 1L2 6z"
+            fill="${team.color}" stroke="#899ba4" stroke-width="1.1" stroke-linejoin="round"/>
+    </svg>${team.name}</span>`;
+}
+
+function score(match) {
+  const left = match.goals.filter(side => side === 0).length;
+  return [left, match.goals.length - left];
+}
+
+function standings() {
+  const rows = teams.map((_, id) => ({
+    id, games: 0, wins: 0, draws: 0, losses: 0, scored: 0, conceded: 0, points: 0
+  }));
+  for (const match of state.matches) {
+    const goals = score(match);
+    match.sides.forEach((id, side) => {
+      const row = rows[id];
+      const diff = goals[side] - goals[1 - side];
+      row.games++;
+      row.scored += goals[side];
+      row.conceded += goals[1 - side];
+      if (diff > 0) {
+        row.wins++;
+        row.points += 3;
+      } else if (diff === 0) {
+        row.draws++;
+        row.points++;
+      } else {
+        row.losses++;
+      }
+    });
+  }
+  return rows.sort((a,b) => b.points - a.points ||
+    (b.scored - b.conceded) - (a.scored - a.conceded) || b.scored - a.scored);
+}
+
+function renderResults() {
+  el("standings").innerHTML = standings().map(row => `
+    <tr>
+      <td>${kit(row.id)}</td><td>${row.games}</td><td>${row.wins}</td>
+      <td>${row.draws}</td><td>${row.losses}</td>
+      <td>${row.scored}–${row.conceded}</td><td>${row.points}</td>
+    </tr>`).join("");
+  el("matches").innerHTML = state.matches.map((match, i) => {
+    const [a,b] = match.sides;
+    return `<div class="entry">
+      <div class="row">
+        <p class="secondary">Матч № ${i + 1}</p>
+        ${canEditResults() ? `<button class="edit" data-edit="${i}" aria-label="Изменить матч № ${i+1}">Изменить</button>` : ""}
+      </div>
+      <div class="result">${kit(a)}<strong>${score(match).join(" : ")}</strong>${kit(b)}</div>
+    </div>`;
+  }).reverse().join("") || '<p class="entry secondary">Завершённых матчей пока нет.</p>';
+}
+
+function renderSelection() {
+  const ready = selection.length === 2;
+  document.querySelectorAll("[data-team]").forEach(button => {
+    const id = Number(button.dataset.team);
+    const order = selection.indexOf(id);
+    button.setAttribute("aria-pressed", String(order !== -1));
+    button.disabled = ready && order === -1;
+    button.querySelector(".order").textContent = order === -1 ? "" : order + 1;
+    const side = ["слева", "справа"][order];
+    button.setAttribute("aria-label", teams[id].name + (side ? ", " + side : ""));
+  });
+  el("rest").textContent = ready ? restingTeam(selection) : "";
+  el("open-board").disabled = !ready;
+  el("open-board").textContent = ready ? "Открыть табло" :
+    selection.length ? "Выбери соперника" : "Выбери две команды";
+}
+
+function restingTeam(sides) {
+  return teams.find((_, id) => !sides.includes(id)).name + " отдыхают";
+}
+
+function render() {
+  const match = state.current;
+  el("finish-cup").hidden = !(localTrial || demo || remote?.canClose) ||
+    state.closed || !!match || !state.matches.length;
+  el("reopen-cup").hidden = !(remote?.owner && state.closed);
+  el("number").textContent = state.closed ? "Турнир завершён" : "Матч № " + (state.matches.length + 1);
+  el("choose").hidden = !!match || state.closed || !canPlay();
+  el("closed-note").hidden = !state.closed;
+  if (state.closed) {
+    el("rest").textContent = "";
+    el("closed-note").textContent = ownerPreview
+      ? "Редактирование доступно только тебе."
+      : "Доступен только просмотр результатов.";
+  }
+  el("live").hidden = !match;
+  if (state.closed || (!canPlay() && !match)) return;
+  if (!match) {
+    renderSelection();
+    const last = state.matches.at(-1);
+    if (last) {
+      const [a,b] = last.sides;
+      el("status").textContent = "Прошлый матч · " + teams[a].name + " " + score(last).join(" : ") + " " + teams[b].name;
+    }
+    return;
+  }
+  selection = [];
+  const [a,b] = match.sides;
+  const [x,y] = score(match);
+  el("left").innerHTML = kit(a);
+  el("right").innerHTML = kit(b);
+  el("rest").textContent = restingTeam(match.sides);
+  el("score-left").textContent = x;
+  el("score-right").textContent = y;
+  el("goal-left").setAttribute("aria-label", "Гол — " + teams[a].name);
+  el("goal-right").setAttribute("aria-label", "Гол — " + teams[b].name);
+  el("undo").disabled = match.goals.length === 0;
+  const confirming = changingTeams;
+  el("controls").hidden = el("change").hidden = confirming || !canPlay();
+  el("confirm").hidden = !confirming || !canPlay();
+  el("goal-left").disabled = el("goal-right").disabled = confirming || !canPlay();
+}
+
+function showView(view) {
+  document.querySelectorAll("[data-view]").forEach(button => {
+    const active = button.dataset.view === view;
+    button.setAttribute("aria-pressed", String(active));
+    el(button.dataset.view).hidden = !active;
+  });
+}
+
+function showError(message) {
+  el("error").textContent = message;
+  el("error").hidden = false;
+}
+
+function validMatch(match) {
+  return match && Array.isArray(match.sides) && match.sides.length === 2 &&
+    match.sides[0] !== match.sides[1] && match.sides.every(id => Number.isInteger(id) && teams[id]) &&
+    Array.isArray(match.goals) && match.goals.every(side => side === 0 || side === 1) &&
+    [null, "change"].includes(match.pending);
+}
+
+function dismissDialogs() {
+  el("editor").close();
+  el("closing").close();
+}
+
+function load() {
+  dismissDialogs();
+  try {
+    const raw = localStorage.getItem(storageKey);
+    const saved = raw === null ? {matches: [], current: null} : JSON.parse(raw);
+    if (saved.closed === undefined) saved.closed = false;
+    changingTeams = false;
+    if (saved.current) saved.current.pending = null;
+    // Older local games stored an index into the three fixed pairings.
+    for (const match of [...saved.matches, saved.current]) {
+      if (match && !match.sides && Number.isInteger(match.pair)) {
+        match.sides = [[0, 1], [2, 0], [1, 2]][match.pair];
+        delete match.pair;
+      }
+    }
+    if (typeof saved.closed !== "boolean" || (saved.closed && saved.current !== null) ||
+        !Array.isArray(saved.matches) || !saved.matches.every(validMatch) ||
+        (saved.current !== null && !validMatch(saved.current))) {
+      throw new Error("Invalid tournament data");
+    }
+    state = saved;
+    snapshot = raw;
+    document.querySelector(".pitch").hidden = false;
+    document.querySelector(".tabs").hidden = false;
+    showView(document.querySelector('[data-view][aria-pressed="true"]').dataset.view);
+    el("error").hidden = true;
+    el("status").textContent = "";
+    render();
+    renderResults();
+  } catch {
+    el("finish-cup").hidden = true;
+    showError("Не удалось прочитать турнир. Проверь доступ к хранилищу браузера и обнови страницу.");
+    document.querySelector(".pitch").hidden = true;
+    document.querySelector(".tabs").hidden = true;
+    document.querySelectorAll(".panel").forEach(panel => { panel.hidden = true; });
+  }
+}
+
+// Only apply an action to the version the scorer actually saw.
+async function update(action, kind = "live") {
+  if (!localTrial && !demo) {
+    if (busy) {
+      showError("Дождись обновления счёта и повтори действие.");
+      return;
+    }
+    if (kind === "edit" ? !canEditResults() : !canPlay()) return;
+    const next = JSON.parse(JSON.stringify(state));
+    const message = action(next);
+    return sync(kind, next, message);
+  }
+  const previous = snapshot;
+  function commit() {
+    if (!demo && previous !== localStorage.getItem(storageKey)) {
+      load();
+      showError("Турнир изменился в другой вкладке. Проверь счёт и повтори действие.");
+      return;
+    }
+    if (state.closed && (kind !== "edit" || !canEditResults())) {
+      dismissDialogs();
+      showError("Нет доступа к изменению турнира.");
+      return;
+    }
+    const next = JSON.parse(JSON.stringify(state));
+    const message = action(next);
+    const raw = JSON.stringify(next);
+    if (!demo) localStorage.setItem(storageKey, raw);
+    const finished = state.matches.length !== next.matches.length || next.closed !== state.closed;
+    dismissDialogs();
+    state = next;
+    snapshot = raw;
+    el("error").hidden = true;
+    el("status").textContent = message || "";
+    render();
+    if (finished || kind === "edit") renderResults();
+    if (finished) showView("table");
+  }
+  try {
+    if (!demo && navigator.locks) await navigator.locks.request(storageKey, commit);
+    else commit();
+  } catch {
+    dismissDialogs();
+    showError("Изменение не сохранено. Проверь свободное место и доступ к хранилищу браузера.");
+  }
+}
+
+el("teams").innerHTML = teams.map((_, id) => `
+  <button class="team" data-team="${id}" aria-pressed="false">
+    ${kit(id)}<span class="order" aria-hidden="true"></span>
+  </button>`).join("");
+function renderSquads() {
+  el("squads").innerHTML = teams.map((team, i) => `
+  <div class="entry">
+    <div class="row">${kit(i)}<span class="secondary">${team.players.length} полевых</span></div>
+    <p class="players"></p>
+  </div>`).join("");
+  el("squads").querySelectorAll(".players").forEach((row, i) => {
+    row.textContent = teams[i].players.join(remote?.date ? " · " : " ");
+    if (remote?.date) row.style.wordSpacing = "normal";
+    if (remote?.keeperTeam === i) {
+      const keeper = document.createElement("p");
+      keeper.textContent = "Вратарь · " + remote.keepers.join(", ");
+      row.after(keeper);
+    }
+  });
+  if (remote?.keepers?.length && remote.keeperTeam == null) {
+    const keepers = document.createElement("p");
+    keepers.className = "entry";
+    keepers.textContent = "Вратари · " + remote.keepers.join(", ");
+    el("squads").append(keepers);
+  }
+}
+renderSquads();
+
+document.querySelectorAll("[data-view]").forEach(button => {
+  button.onclick = () => showView(button.dataset.view);
+});
+document.querySelectorAll("[data-team]").forEach(button => {
+  button.onclick = () => {
+    const id = Number(button.dataset.team);
+    if (selection.includes(id)) selection = selection.filter(team => team !== id);
+    else if (selection.length < 2) selection.push(id);
+    renderSelection();
+  };
+});
+el("open-board").onclick = () => {
+  if (selection.length !== 2) return;
+  const sides = [...selection];
+  update(next => {
+    next.current = {sides, goals: [], pending: null};
+  });
+};
+["goal-left", "goal-right"].forEach((id, side) => {
+  el(id).onclick = () => update(({current}) => {
+    current.goals.push(side);
+    return teams[current.sides[side]].name + " забили. " + score(current).join(" : ");
+  });
+});
+el("undo").onclick = () => update(({current}) => {
+  current.goals.pop();
+  return "Гол отменён. " + score(current).join(" : ");
+});
+el("end").onclick = () => update(next => {
+  if (!next.current || next.current.pending) return;
+  next.matches.push(next.current);
+  next.current = null;
+});
+el("change").onclick = () => {
+  if (!state.current.goals.length) return update(next => { next.current = null; });
+  changingTeams = true;
+  render();
+};
+el("back").onclick = () => { changingTeams = false; render(); };
+el("accept").onclick = () => {
+  if (!changingTeams) return;
+  changingTeams = false;
+  update(next => { next.current = null; });
+};
+
+el("reopen-cup").onclick = () => {
+  if (remote?.owner && state.closed && !busy) sync("reopen", undefined, "Турнир возобновлён.");
+};
+el("finish-cup").onclick = () => el("closing").showModal();
+el("cancel-close").onclick = () => el("closing").close();
+el("apply-close").onclick = () => update(next => {
+  if (!next.current && next.matches.length) next.closed = true;
+});
+el("cancel-edit").onclick = () => el("editor").close();
+el("matches").onclick = event => {
+  const trigger = event.target.closest("[data-edit]");
+  if (!trigger || !canEditResults()) return;
+  const index = Number(trigger.dataset.edit);
+  const match = state.matches[index];
+  const editedVersion = snapshot;
+  const sides = [...match.sides];
+  const goals = [...match.goals];
+  el("edit-title").textContent = "Матч № " + (index + 1);
+  el("corrections").innerHTML = sides.map((_, side) => `
+    <div class="correction">
+      <select aria-label="${side ? "Правая" : "Левая"} команда">
+        ${teams.map((team, id) => `<option value="${id}">${team.name}</option>`).join("")}
+      </select>
+      <button>−</button><output></output><button>+</button>
+    </div>`).join("");
+  const rows = el("corrections").querySelectorAll(".correction");
+  function refresh() {
+    const values = score({goals});
+    rows.forEach((row, side) => {
+      const select = row.querySelector("select");
+      select.value = sides[side];
+      const [minus, plus] = row.querySelectorAll("button");
+      const name = teams[sides[side]].name;
+      minus.setAttribute("aria-label", "Убрать гол — " + name);
+      plus.setAttribute("aria-label", "Добавить гол — " + name);
+      minus.disabled = !values[side];
+      row.querySelector("output").value = values[side];
+    });
+  }
+  rows.forEach((row, side) => {
+    row.querySelector("select").onchange = event => {
+      const id = Number(event.target.value);
+      if (sides[1-side] === id) sides[1-side] = sides[side];
+      sides[side] = id;
+      refresh();
+    };
+    const [minus, plus] = row.querySelectorAll("button");
+    minus.onclick = () => {
+      const last = goals.lastIndexOf(side);
+      if (last !== -1) goals.splice(last, 1);
+      refresh();
+    };
+    plus.onclick = () => { goals.push(side); refresh(); };
+  });
+  refresh();
+  el("apply-edit").onclick = () => {
+    if (!el("editor").open || editedVersion !== snapshot || !canEditResults()) return;
+    update(next => {
+      next.matches[index] = {sides, goals, pending: null};
+    }, "edit");
+  };
+  el("editor").showModal();
+};
+
+window.addEventListener("storage", event => {
+  if (demo || !localTrial || event.key !== storageKey && event.key !== null) return;
+  const editing = el("editor").open || el("closing").open;
+  load();
+  if (editing) showError("Турнир изменился в другой вкладке. Проверь актуальный результат.");
+});
+window.addEventListener("pageshow", event => {
+  if (event.persisted && localTrial && !demo) load();
+});
+if (demo) {
+  document.title = "Турнир дня · Демо";
+  el("cup-date").textContent = "Демо · Сброс при обновлении";
+  teams.forEach((team, i) => {
+    team.players = Array.from({length: 5}, (_, j) => "№" + (5*i + j + 1));
+  });
+  state = {matches: [], current: null, closed: false};
+  renderSquads();
+  render();
+  renderResults();
+  window.addEventListener("hashchange", () => location.reload());
+} else if (localTrial) startTrial();
+else {
+  const main = document.querySelector("main");
+  main.before(el("error"));
+  main.hidden = true;
+  window.addEventListener("hashchange", () => {
+    if (requestedCup() !== cup) location.reload();
+  });
+  sync();
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(); });
+  setInterval(() => { if (!document.hidden && launch) sync(); }, 3000);
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{
+  "app_id": 54969294,
+  "static_path": "build",
+  "endpoints": {"mobile":"index.html","web":"index.html","mvk":"index.html"},
+  "noprompt": true,
+  "update_prod": true,
+  "update_dev": false
+}

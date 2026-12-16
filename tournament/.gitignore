@@ -1,0 +1,10 @@
+web.html
+trial.json
+cup.sqlite*
+build/
+build.zip
+node_modules/
+
+local-preview.js
+.env*
+.confirmation

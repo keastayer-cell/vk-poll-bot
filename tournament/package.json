@@ -1,0 +1,11 @@
+{
+  "dependencies": {
+    "@vkontakte/vk-miniapps-deploy": "1.0.4"
+  },
+  "private": true,
+  "homepage": "./",
+  "scripts": {
+    "build": "python3 build.py",
+    "deploy": "npm run build && node deploy-ci.cjs"
+  }
+}
