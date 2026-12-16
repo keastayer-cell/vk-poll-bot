@@ -11,6 +11,7 @@ on:
       - "pyproject.toml"
       - ".github/workflows/**"
       - "!.github/workflows/tournament.yml"
+      - "!.github/workflows/tournament-backend.yml"
   workflow_dispatch:
 
 permissions:
