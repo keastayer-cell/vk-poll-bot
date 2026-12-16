@@ -1,7 +1,6 @@
 """Build the web version without the local rosters or local owner launcher."""
 
 import re
-import sys
 from pathlib import Path
 
 base = Path(__file__).parent
@@ -16,12 +15,6 @@ source = source.replace(
 )
 source = source.replace("else if (localTrial) startTrial();\nelse {", "else {")
 source = source.replace("<title>Турнир дня · 10 декабря</title>", "<title>Турнир дня</title>")
-# Keep the moderation sandbox out of normal releases.
-if "--moderation" not in sys.argv:
-    source = source.replace('const demo = cup === "demo";', 'const demo = false;')
-    start = source.index("if (demo) {")
-    end = source.index("} else {", start)
-    source = source[:start] + source[end + len("} else "):]
 bridge = (base / "vk-bridge.min.js").read_text()
 source = source.replace(
     "<script>",

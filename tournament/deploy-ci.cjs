@@ -22,7 +22,9 @@ function check() {
   assert(fs.lstatSync('build/index.html').isFile());
   const page = html.toString();
   assert(page.includes("window.vkBridge.send('VKWebAppInit')"));
-  assert(!/local-preview\.js|localPreview|startTrial|ownerDigest|MINI_APPS_ACCESS_TOKEN|vk1\.a\.|players:\s*\[\s*["']|cup === "demo"/.test(page));
+  assert(!/local-preview\.js|localPreview|startTrial|ownerDigest|MINI_APPS_ACCESS_TOKEN|vk1\.a\.|players:\s*\[\s*["']/.test(page));
+  assert(page.includes('const demo = cup === "demo";'));
+  assert(page.includes('Демо · Сброс при обновлении'));
   const scripts = [...page.matchAll(/<script>([\s\S]*?)<\/script>/g)];
   assert.equal(scripts.length, 2);
   for (const [, js] of scripts) new vm.Script(js);
