@@ -52,8 +52,19 @@ async function publish() {
       const url = msg.match(/https:\/\/prod-app54969294-[a-z0-9]+\.pages(?:-ac)?\.vk-apps\.(?:ru|com)\/index\.html$/);
       if (production && url) urls.add(url[0]);
       if (level === 'error') {
-        const code = msg.match(/error code: #(\d+)/i);
-        log('VK deployment error' + (code ? ' #' + code[1] : '') + '. Raw response withheld.');
+        // The CLI wraps VK API failures as "Error: <number>: <message>".
+        const code = msg.match(/(?:error code: #|^(?:Error: )?)(\d{1,5})(?=:|\s|$)/i);
+        const category = [
+          [/limit|too many|too frequent/i, 'rate limit'],
+          [/authoriz|token invalid/i, 'authorization'],
+          [/permission|access denied/i, 'permissions'],
+          [/upload_url is undefined/i, 'upload server unavailable'],
+          [/missing task version/i, 'missing upload version'],
+          [/fetch failed|network|timed out|ECONN/i, 'network'],
+          [/invalid.*zip|archive/i, 'archive'],
+        ].find(([pattern]) => pattern.test(msg));
+        log('VK deployment error' + (code ? ' #' + code[1] : '') +
+          (category ? ' (' + category[1] + ')' : '') + '. Raw response withheld.');
       }
     };
   }
