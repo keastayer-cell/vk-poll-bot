@@ -38,14 +38,21 @@ def replace(path, data, mode):
     os.replace(tmp.name, path)
 
 
+def service_pid():
+    pid = int(subprocess.check_output(
+        ["/usr/bin/systemctl", "show", "-p", "MainPID", "--value", UNIT]
+    ))
+    if pid <= 0:
+        raise RuntimeError("Tournament service is not running")
+    return pid
+
+
 def verify():
     pid = None
     for _ in range(3):
         time.sleep(1)
-        current = subprocess.check_output(
-            ["/usr/bin/systemctl", "show", "-p", "MainPID", "--value", UNIT]
-        ).strip()
-        if int(current) <= 0 or pid and current != pid:
+        current = service_pid()
+        if pid and current != pid:
             raise RuntimeError("Unstable tournament process")
         pid = current
         for path, status in [("/health", 200), ("/state", 403)]:
@@ -71,7 +78,9 @@ def deploy(sha, data):
     (backup / "server.py").write_bytes(previous)
     # Access SQLite only under the service identity. Do not copy a live DB file.
     with (backup / "cup.sqlite").open("xb") as out:
-        subprocess.run(["/usr/sbin/runuser", "-u", "vk-cup-test", "--",
+        # DynamicUser exposes StateDirectory only inside this mount namespace.
+        subprocess.run(["/usr/bin/nsenter", "-t", str(service_pid()), "-m", "--",
+                        "/usr/sbin/runuser", "-u", "vk-cup-test", "--",
                         "/usr/bin/python3", "-I", "-c", """
 import sqlite3, sys
 source = sqlite3.connect('file:/var/lib/vk-cup-test/cup.sqlite?mode=ro', uri=True)

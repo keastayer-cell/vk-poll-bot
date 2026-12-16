@@ -20,7 +20,14 @@ def test_install(tmp_path, monkeypatch, bad):
     app.write_bytes(b"old")
     monkeypatch.setattr(m, "APP", app)
     monkeypatch.setattr(m, "BACKUPS", tmp_path)
-    monkeypatch.setattr(m.subprocess, "run", lambda *a, **kw: kw["stdout"].write(b"backup"))
+    monkeypatch.setattr(m, "service_pid", lambda: 123)
+
+    def backup(cmd, **kwargs):
+        assert cmd[:5] == ["/usr/bin/nsenter", "-t", "123", "-m", "--"]
+        assert cmd[5:8] == ["/usr/sbin/runuser", "-u", "vk-cup-test"]
+        kwargs["stdout"].write(b"backup")
+
+    monkeypatch.setattr(m.subprocess, "run", backup)
 
     def check():
         if bad and app.read_bytes() != b"old":
