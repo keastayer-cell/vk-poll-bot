@@ -10,6 +10,7 @@ on:
       - "requirements*.txt"
       - "pyproject.toml"
       - ".github/workflows/**"
+      - "!.github/workflows/tournament.yml"
   workflow_dispatch:
 
 permissions:

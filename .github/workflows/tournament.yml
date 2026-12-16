@@ -1,0 +1,49 @@
+name: Deploy tournament frontend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'tournament/index.html'
+      - 'tournament/build.py'
+      - 'tournament/vk-bridge.min.js'
+      - 'tournament/vk-hosting-config.json'
+      - 'tournament/package.json'
+      - 'tournament/package-lock.json'
+      - 'tournament/deploy-ci.cjs'
+      - '.github/workflows/tournament.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tournament-vk-hosting-54969294
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main' && github.repository == 'keastayer-cell/vk-poll-bot'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: tournament
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+      - name: Build frontend without credentials
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build
+          node deploy-ci.cjs --check
+      - name: Publish production and verify VK Hosting
+        timeout-minutes: 4
+        env:
+          MINI_APPS_ACCESS_TOKEN: ${{ secrets.MINI_APPS_ACCESS_TOKEN }}
+          MINI_APPS_ENVIRONMENT: production
+        run: node deploy-ci.cjs < /dev/null
