@@ -192,12 +192,15 @@ def vote_request(key, launch, payload, directory, peer):
     ):
         raise ValueError
     request = dict(key=key, user_id=uid, peer=peer, action=payload)
-    with socket.socket(socket.AF_UNIX) as client:
-        client.settimeout(12)
-        client.connect(str(directory / "vote.sock"))
-        client.sendall(json.dumps(request).encode() + b"\n")
-        with client.makefile("rb") as stream:
-            raw = stream.readline(16384)
+    try:
+        with socket.socket(socket.AF_UNIX) as client:
+            client.settimeout(12)
+            client.connect(str(directory / "vote.sock"))
+            client.sendall(json.dumps(request).encode() + b"\n")
+            with client.makefile("rb") as stream:
+                raw = stream.readline(16384)
+    except OSError as error:
+        raise ConnectionError from error
     if not raw.endswith(b"\n"):
         raise ConnectionError
     return json.loads(raw)
@@ -257,7 +260,7 @@ class Handler(BaseHTTPRequestHandler):
             if "vote" in query:
                 try:
                     result = vote_request(query["vote"], launch, payload, POLL_DIR, MAIN_PEER)
-                except OSError:
+                except ConnectionError:
                     return self.reply(503, {})
                 return self.reply(409 if result.get("conflict") else 200, result)
             with closing(sqlite3.connect(DB)) as db:

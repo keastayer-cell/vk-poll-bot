@@ -192,3 +192,23 @@ def test_vote_requires_vk_launch_and_never_accepts_client_identity(monkeypatch, 
             server.vote_request(key, signed, payload, tmp_path, 42)
     with pytest.raises(ValueError):
         server.vote_request("latest", signed, None, tmp_path, 42)
+
+
+def test_vote_http_distinguishes_login_from_bot_unavailable(monkeypatch, tmp_path):
+    from unittest.mock import Mock
+
+    import server
+
+    monkeypatch.setattr(server, "APP", "54969294", raising=False)
+    monkeypatch.setattr(server, "SECRET", "test", raising=False)
+    monkeypatch.setattr(server, "POLL_DIR", tmp_path)
+    monkeypatch.setattr(server, "MAIN_PEER", 42)
+    req = Mock(path="/state?vote=" + "A" * 22, headers={})
+    server.Handler.api(req, "/state", False)
+    req.reply.assert_called_once_with(403, {})
+    req.reply.reset_mock()
+    raw = urlencode(sorted(dict(vk_app_id=server.APP, vk_user_id="20", vk_ts=int(time.time())).items()))
+    mac = hmac.new(b"test", raw.encode(), hashlib.sha256).digest()
+    req.headers["X-VK-Launch"] = raw + "&sign=" + base64.urlsafe_b64encode(mac).decode().strip("=")
+    server.Handler.api(req, "/state", False)
+    req.reply.assert_called_once_with(503, {})
