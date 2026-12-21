@@ -273,3 +273,53 @@ def test_admin_can_enable_private_notifications(tmp_path) -> None:
         assert "уведомления администратора включены" in api.sent[-1][1]
 
     asyncio.run(scenario())
+
+
+def test_shared_poll_votes_use_original_poll(tmp_path):
+    async def scenario():
+        bot, api = make_service(tmp_path)
+        await bot.create_poll("2026-09-24")
+        poll_id = bot.poll["poll_id"]
+        assert f"ref=vote_{poll_id}" in api.sent[0][1]
+        assert f"/vote {poll_id}" in api.sent[0][1]
+        api.names[20] = "Приглашённый Игрок"
+
+        async def vote(peer, choice, key=poll_id):
+            await bot.handle_vote_event({"object": {
+                "user_id": 20, "peer_id": peer, "event_id": "test",
+                "conversation_message_id": 9999,
+                "payload": {
+                    "command": "vote", "choice": choice,
+                    "poll_date": "2026-09-24", "poll_id": key,
+                },
+            }})
+
+        await bot.handle_message_event({"object": {"message": {
+            "peer_id": 20, "from_id": 20, "text": "Начать", "ref": f"vote_{poll_id}",
+        }}})
+        peer, text, keyboard = api.sent[-1]
+        assert peer == 20 and "Ваш голос: Нет голоса" in text
+        rows = json.loads(keyboard)["buttons"]
+        assert len(rows) == 2
+        assert json.loads(rows[0][0]["action"]["payload"])["poll_id"] == poll_id
+        await vote(20, "yes")
+        assert bot.poll["voters"]["20"]["choice"] == "yes"
+        assert bot.state["players"]["20"]["name"] == api.names[20]
+        assert bot.poll["conversation_message_id"] == 0
+        assert api.edited[-1][0:2] == (bot.settings.peer_id, bot.poll["message_id"])
+        await vote(2_000_000_099, "no")
+        assert bot.poll["voters"]["20"]["choice"] == "yes"
+        await vote(2_000_000_099, "cancel")
+        assert "20" not in bot.poll["voters"]
+        await vote(bot.settings.peer_id, "yes")
+        assert bot.poll["voters"]["20"]["choice"] == "yes"
+        await bot.create_poll("2026-09-24", force=True)
+        assert bot.poll["poll_id"] != poll_id
+        await vote(20, "no")
+        assert not bot.poll["voters"]
+        await bot.handle_message_event({"object": {"message": {
+            "peer_id": 20, "from_id": 20, "text": f"/vote {poll_id}",
+        }}})
+        assert api.sent[-1][2] is None
+
+    asyncio.run(scenario())

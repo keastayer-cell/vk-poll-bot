@@ -1,16 +1,24 @@
+from __future__ import annotations
+
 import json
 
 
-def poll_keyboard(poll_date: str, *, disabled: bool = False, show_roster: bool = False) -> str:
+def poll_keyboard(
+    poll_date: str, *, poll_id: str | None = None, disabled: bool = False,
+    show_roster: bool = False, include_roster: bool = True,
+) -> str:
     if disabled:
         return json.dumps({"inline": True, "buttons": []}, ensure_ascii=False)
+    target = {"poll_date": poll_date}
+    if poll_id:
+        target["poll_id"] = poll_id
     vote_buttons = []
     for label, choice, color in (
         ("✅ ИДУ", "yes", "positive"),
         ("❌ НЕ ИДУ", "no", "negative"),
     ):
         payload = json.dumps(
-            {"command": "vote", "choice": choice, "poll_date": poll_date},
+            {"command": "vote", "choice": choice, **target},
             ensure_ascii=False,
         )
         vote_buttons.append(
@@ -20,7 +28,7 @@ def poll_keyboard(poll_date: str, *, disabled: bool = False, show_roster: bool =
             }
         )
     cancel_payload = json.dumps(
-        {"command": "vote", "choice": "cancel", "poll_date": poll_date},
+        {"command": "vote", "choice": "cancel", **target},
         ensure_ascii=False,
     )
     cancel_button = {
@@ -32,7 +40,7 @@ def poll_keyboard(poll_date: str, *, disabled: bool = False, show_roster: bool =
         "color": "secondary",
     }
     roster_payload = json.dumps(
-        {"command": "toggle_roster", "poll_date": poll_date},
+        {"command": "toggle_roster", **target},
         ensure_ascii=False,
     )
     roster_button = {
@@ -43,8 +51,11 @@ def poll_keyboard(poll_date: str, *, disabled: bool = False, show_roster: bool =
         },
         "color": "secondary",
     }
+    rows = [vote_buttons, [cancel_button]]
+    if include_roster:
+        rows.append([roster_button])
     return json.dumps(
-        {"inline": True, "buttons": [vote_buttons, [cancel_button], [roster_button]]},
+        {"inline": True, "buttons": rows},
         ensure_ascii=False,
     )
 

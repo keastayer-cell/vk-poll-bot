@@ -343,7 +343,15 @@ class PollService:
             heading = f"⚽ {poll['question']}"
         else:
             heading = "🏁 Голосование завершено"
-        return "\n".join([heading, f"📅 {date_text}", "", *roster, "", progress])
+        lines = [heading, f"📅 {date_text}", "", *roster, "", progress]
+        if poll.get("is_open"):
+            poll_id = poll["poll_id"]
+            lines.extend([
+                "", "Голосование вне беседы:",
+                f"https://vk.me/club{self.settings.group_id}?ref=vote_{poll_id}",
+                f"Если кнопки не появились, напишите боту /vote {poll_id}",
+            ])
+        return "\n".join(lines)
 
     async def _replace_pinned_message(
         self, *, message_id: int = 0, conversation_message_id: int = 0
@@ -392,6 +400,7 @@ class PollService:
             return
         keyboard = poll_keyboard(
             poll["poll_date"],
+            poll_id=poll["poll_id"],
             disabled=not poll.get("is_open", False),
             show_roster=bool(poll.get("show_roster")),
         )
@@ -470,7 +479,7 @@ class PollService:
             sent_message = await self.api.send_message(
                 self.settings.peer_id,
                 self.render_poll(poll),
-                poll_keyboard(target_date),
+                poll_keyboard(target_date, poll_id=poll["poll_id"]),
             )
             poll["message_id"] = sent_message.message_id
             poll["conversation_message_id"] = sent_message.conversation_message_id
@@ -516,11 +525,17 @@ class PollService:
         answer = "Не удалось принять голос"
         async with self.lock:
             poll = self.poll
-            if peer_id != self.settings.peer_id or poll is None:
+            external = peer_id != self.settings.peer_id
+            if user_id <= 0 or peer_id <= 0 or poll is None:
                 answer = "Это не активный опрос"
+            elif external and (
+                command != "vote" or payload.get("poll_id") != poll["poll_id"]
+            ):
+                answer = "Откройте актуальную ссылку на голосование"
             elif not poll.get("is_open"):
                 answer = "Голосование уже закрыто"
-            elif payload.get("poll_date") != poll.get("poll_date"):
+            elif (payload.get("poll_date") != poll.get("poll_date")
+                  or ("poll_id" in payload and payload["poll_id"] != poll["poll_id"])):
                 answer = "Этот опрос уже неактуален"
             elif command == "toggle_roster":
                 poll["show_roster"] = not bool(poll.get("show_roster"))
@@ -531,7 +546,7 @@ class PollService:
                 answer = "Неизвестный вариант ответа"
             else:
                 choice = payload["choice"]
-                if not poll.get("conversation_message_id"):
+                if not external and not poll.get("conversation_message_id"):
                     poll["conversation_message_id"] = int(obj.get("conversation_message_id", 0))
                 name = await self.api.user_name(user_id)
                 try:
@@ -560,6 +575,9 @@ class PollService:
                         "Для изменения сначала нажмите «Отменить голос»"
                     )
                 else:
+                    if external and choice == "yes":
+                        # An invited player can be rated by the organizer by VK ID.
+                        self.state["players"].setdefault(str(user_id), {"name": name})
                     set_vote(poll, user_id, name, choice)
                     self.save()
                     if choice == "yes":
@@ -965,6 +983,20 @@ class PollService:
                 raise
             await self._send(peer_id, f"Не удалось: {error}")
 
+    async def send_shared_poll(self, user_id: int, poll_id: str) -> None:
+        async with self.lock:
+            poll = self.poll
+            if not poll or not poll.get("is_open") or poll["poll_id"] != poll_id:
+                await self._send(user_id, "Этот опрос уже закрыт или неактуален.")
+                return
+            choice = poll.get("voters", {}).get(str(user_id), {}).get("choice")
+            label = {"yes": "Иду", "no": "Не иду"}.get(choice, "Нет голоса")
+            await self.api.send_message(
+                user_id,
+                f"⚽ {poll['question']}\n📅 {poll['poll_date']}\nВаш голос: {label}",
+                poll_keyboard(poll["poll_date"], poll_id=poll_id, include_roster=False),
+            )
+
     async def handle_message_event(self, event: dict) -> None:
         message = event.get("object", {}).get("message", {})
         peer_id = int(message.get("peer_id", 0))
@@ -987,6 +1019,17 @@ class PollService:
         parts = command_text.split()
         command = parts[0].lower() if parts else ""
         args = parts[1:]
+        if peer_id == user_id and command == "/vote":
+            if len(args) != 1:
+                await self._send(peer_id, "Откройте ссылку из пересланного опроса.")
+            else:
+                await self.send_shared_poll(user_id, args[0])
+            return
+        ref = str(message.get("ref") or "")
+        if (peer_id == user_id and ref.startswith("vote_")
+                and (not command.startswith("/") or command == "/start")):
+            await self.send_shared_poll(user_id, ref[5:])
+            return
         if command == "/where":
             await self._send(peer_id, f"peer_id={peer_id}\nuser_id={user_id}")
             return
