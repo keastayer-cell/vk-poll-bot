@@ -8,6 +8,7 @@ from pathlib import Path
 
 from .api import BotsLongPoll, VkApiClient
 from .config import load_settings
+from .mini_vote import start_vote_server
 from .scheduling import ScheduleManager
 from .service import PollService
 from .storage import JsonStateRepository, import_player_registry
@@ -44,6 +45,7 @@ async def run(base_dir: Path, *, check: bool = False) -> None:
     service = PollService(api, settings, repository, logger)
     scheduler = ScheduleManager(service, settings.timezone, logger)
     service.reschedule_callback = scheduler.reschedule
+    vote_server = None
     try:
         server = await api.get_long_poll_server()
         logger.info("VK API доступен; Long Poll server=%s", server.server)
@@ -55,6 +57,12 @@ async def run(base_dir: Path, *, check: bool = False) -> None:
                 "VK_PEER_ID=0: отправьте /where в тестовом чате и запишите peer_id в .env"
             )
         else:
+            if settings.tournament_dir:
+                try:
+                    vote_server = await start_vote_server(service, settings.tournament_dir)
+                    service.mini_vote_enabled = True
+                except OSError as error:
+                    logger.error("Голосование Mini App недоступно: %s", error)
             await service.restore_active_poll()
         if settings.enable_scheduler:
             await scheduler.start()
@@ -64,6 +72,9 @@ async def run(base_dir: Path, *, check: bool = False) -> None:
         async for event in long_poll.events():
             await service.handle_update(event)
     finally:
+        if vote_server:
+            vote_server.close()
+            await vote_server.wait_closed()
         scheduler.shutdown()
         await api.close()
 

@@ -13,6 +13,7 @@ from .api import VkApiError
 from .attendance import poll_counts_for_attendance, record_closed_poll, statistics_text
 from .config import DEFAULT_RATING_OWNER_ID
 from .keyboards import decode_payload, poll_keyboard
+from .mini_vote import vote_key, vote_url
 from .models import new_poll_state, normalize_state
 from .ratings import format_rating, parse_rating
 from .team_selection import (
@@ -95,6 +96,7 @@ class PollService:
         self.logger = logger or logging.getLogger(__name__)
         self.state = normalize_state(repository.load(), settings.initial_schedule)
         self.lock = asyncio.Lock()
+        self.mini_vote_enabled = False
         self.pending_announcements: set[int] = set()
         self.reschedule_callback = None
 
@@ -344,6 +346,8 @@ class PollService:
         else:
             heading = "🏁 Голосование завершено"
         lines = [heading, f"📅 {date_text}", "", *roster, "", progress]
+        if self.mini_vote_enabled and poll.get("is_open"):
+            lines.append(f"Проголосовать: {vote_url(poll)}")
         return "\n".join(lines)
 
     async def _replace_pinned_message(
@@ -541,50 +545,82 @@ class PollService:
                 choice = payload["choice"]
                 if not external and not poll.get("conversation_message_id"):
                     poll["conversation_message_id"] = int(obj.get("conversation_message_id", 0))
-                name = await self.api.user_name(user_id)
-                try:
-                    if await self._link_poll_guests([name]):
-                        await self.refresh_teams("Приглашённый связан с аккаунтом участника.")
-                        await self._refresh_poll_message(poll)
-                except Exception as error:
-                    self.logger.warning("Не удалось связать запись user_id=%s: %s", user_id, error)
-                previous = poll.setdefault("voters", {}).get(str(user_id))
-                if choice == "cancel":
-                    removed = remove_vote(poll, user_id)
-                    if removed is None:
-                        answer = "У вас пока нет голоса"
-                    else:
-                        self.save()
-                        if removed.get("choice") == "yes":
-                            await self.refresh_teams(f"{name} отменил «ДА» и больше не в составе.")
-                        await self._send_threshold_events(poll)
-                        self.save()
-                        await self._refresh_poll_message(poll)
-                        answer = "Голос отменён. Теперь можно проголосовать заново"
-                elif previous is not None:
-                    labels = {"yes": "ДА", "no": "Нет"}
-                    answer = (
-                        f"Ваш голос уже учтён: {labels[previous['choice']]}. "
-                        "Для изменения сначала нажмите «Отменить голос»"
-                    )
-                else:
-                    if external and choice == "yes":
-                        # An invited player can be rated by the organizer by VK ID.
-                        self.state["players"].setdefault(str(user_id), {"name": name})
-                    set_vote(poll, user_id, name, choice)
-                    self.save()
-                    if choice == "yes":
-                        await self.refresh_teams(f"{name} добавился в состав.")
-                    await self._send_threshold_events(poll)
-                    self.save()
-                    await self._refresh_poll_message(poll)
-                    labels = {"yes": "ДА", "no": "Нет"}
-                    answer = f"Ваш голос: {labels[choice]}. Для изменения нажмите «Отменить голос»"
+                answer = await self._record_vote(poll, user_id, choice, external)
         if event_id and user_id and peer_id:
             try:
                 await self.api.answer_event(event_id, user_id, peer_id, answer)
             except Exception as error:
                 self.logger.warning("Не удалось показать ответ на кнопку: %s", error)
+
+    async def _record_vote(self, poll: dict, user_id: int, choice: str, external: bool) -> str:
+        """Apply both chat and Mini App votes while holding self.lock."""
+        name = await self.api.user_name(user_id)
+        try:
+            if await self._link_poll_guests([name]):
+                await self.refresh_teams("Приглашённый связан с аккаунтом участника.")
+                await self._refresh_poll_message(poll)
+        except Exception as error:
+            self.logger.warning("Не удалось связать запись user_id=%s: %s", user_id, error)
+        previous = poll.setdefault("voters", {}).get(str(user_id))
+        if choice == "cancel":
+            removed = remove_vote(poll, user_id)
+            if removed is None:
+                answer = "У вас пока нет голоса"
+            else:
+                self.save()
+                if removed.get("choice") == "yes":
+                    await self.refresh_teams(f"{name} отменил «ДА» и больше не в составе.")
+                await self._send_threshold_events(poll)
+                self.save()
+                await self._refresh_poll_message(poll)
+                answer = "Голос отменён. Теперь можно проголосовать заново"
+        elif previous is not None:
+            labels = {"yes": "ДА", "no": "Нет"}
+            answer = (
+                f"Ваш голос уже учтён: {labels[previous['choice']]}. "
+                "Для изменения сначала нажмите «Отменить голос»"
+            )
+        else:
+            if external and choice == "yes":
+                # An invited player can be rated by the organizer by VK ID.
+                self.state["players"].setdefault(str(user_id), {"name": name})
+            set_vote(poll, user_id, name, choice)
+            self.save()
+            if choice == "yes":
+                await self.refresh_teams(f"{name} добавился в состав.")
+            await self._send_threshold_events(poll)
+            self.save()
+            await self._refresh_poll_message(poll)
+            labels = {"yes": "ДА", "no": "Нет"}
+            answer = f"Ваш голос: {labels[choice]}. Для изменения нажмите «Отменить голос»"
+        return answer
+
+    async def mini_vote(self, key: str, user_id: int, peer: int, action=None) -> dict:
+        if type(user_id) is not int or user_id <= 0 or peer != self.settings.peer_id:
+            raise ValueError
+        async with self.lock:
+            poll = self.poll
+            if (not poll or not poll.get("is_open") or poll.get("peer_id") != peer
+                    or vote_key(poll["poll_id"]) != key):
+                return {"closed": True}
+
+            def current():
+                return poll["voters"].get(str(user_id), {}).get("choice")
+
+            conflict = False
+            if action is not None:
+                if not isinstance(action, dict) or set(action) != {"choice", "expected"}:
+                    raise ValueError
+                choice = action["choice"]
+                if choice not in ("yes", "no", "cancel"):
+                    raise ValueError
+                if (current() != action["expected"]
+                        or (choice == "cancel") != (current() is not None)):
+                    conflict = True
+                else:
+                    await self._record_vote(poll, user_id, choice, external=True)
+            return {"date": poll["poll_date"], "question": poll["question"],
+                    "total": counts(poll).total_yes, "choice": current(), "conflict": conflict}
 
     async def handle_outgoing_message(self, event: dict) -> None:
         obj = event.get("object", {})
