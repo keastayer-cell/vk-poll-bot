@@ -6,10 +6,11 @@ import hmac
 import json
 import os
 import re
+import socket
 import sqlite3
 import time
 from contextlib import closing
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit
 
@@ -177,6 +178,31 @@ def process(db, config, uid, data=None):
     )
 
 
+def vote_request(key, launch, payload, directory, peer):
+    # Never accept user identity, peer or a replacement roster from the client.
+    uid = identity(launch, APP, SECRET)
+    if uid <= 0 or peer <= 0 or APP != "54969294":
+        raise PermissionError
+    if not re.fullmatch(r"[A-Za-z0-9_-]{22}", key):
+        raise ValueError
+    if payload is not None and (
+        not isinstance(payload, dict) or set(payload) != {"choice", "expected"}
+        or payload["choice"] not in ("yes", "no", "cancel")
+        or payload["expected"] not in (None, "yes", "no")
+    ):
+        raise ValueError
+    request = dict(key=key, user_id=uid, peer=peer, action=payload)
+    with socket.socket(socket.AF_UNIX) as client:
+        client.settimeout(12)
+        client.connect(str(directory / "vote.sock"))
+        client.sendall(json.dumps(request).encode() + b"\n")
+        with client.makefile("rb") as stream:
+            raw = stream.readline(16384)
+    if not raw.endswith(b"\n"):
+        raise ConnectionError
+    return json.loads(raw)
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass  # Do not log signed URLs.
@@ -206,12 +232,17 @@ class Handler(BaseHTTPRequestHandler):
         if path != "/state":
             return self.reply(404, {})
         try:
-            uid = identity(self.headers.get("X-VK-Launch", ""), APP, SECRET)
-            query = dict(parse_qsl(urlsplit(self.path).query, keep_blank_values=True))
-            key = query.get("cup", "")
-            if writing and key == "latest":
-                raise PermissionError
-            config = resolve_cup(key, uid, CONFIG, POLL_DIR, MAIN_PEER)
+            launch = self.headers.get("X-VK-Launch", "")
+            pairs = parse_qsl(urlsplit(self.path).query, keep_blank_values=True)
+            query = dict(pairs)
+            if "vote" in query and len(pairs) != 1:
+                raise ValueError
+            if "vote" not in query:
+                uid = identity(launch, APP, SECRET)
+                key = query.get("cup", "")
+                if writing and key == "latest":
+                    raise PermissionError
+                config = resolve_cup(key, uid, CONFIG, POLL_DIR, MAIN_PEER)
             payload = None
             if writing:
                 size = int(self.headers.get("Content-Length", "0"))
@@ -223,6 +254,12 @@ class Handler(BaseHTTPRequestHandler):
                 payload = json.loads(self.rfile.read(size))
                 if not isinstance(payload, dict):
                     raise ValueError
+            if "vote" in query:
+                try:
+                    result = vote_request(query["vote"], launch, payload, POLL_DIR, MAIN_PEER)
+                except OSError:
+                    return self.reply(503, {})
+                return self.reply(409 if result.get("conflict") else 200, result)
             with closing(sqlite3.connect(DB)) as db:
                 try:
                     result = process(db, config, uid, payload)
@@ -242,4 +279,4 @@ if __name__ == "__main__":
     APP = os.environ.get("VK_APP_ID")
     SECRET = os.environ.get("VK_APP_SECRET")
     PAGE = (BASE / "web.html").read_bytes()
-    HTTPServer(("127.0.0.1", 18764), Handler).serve_forever()
+    ThreadingHTTPServer(("127.0.0.1", 18764), Handler).serve_forever()

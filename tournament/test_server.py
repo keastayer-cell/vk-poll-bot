@@ -171,3 +171,24 @@ def test_admin_closes_owner_reopens_without_changing_scores():
     assert process(db, cfg, 2)["control"]
     with pytest.raises(PermissionError):
         action(1, 4, "reopen")
+
+
+def test_vote_requires_vk_launch_and_never_accepts_client_identity(monkeypatch, tmp_path):
+    import server
+
+    monkeypatch.setattr(server, "APP", "54969294", raising=False)
+    monkeypatch.setattr(server, "SECRET", "test", raising=False)
+    args = dict(vk_app_id=server.APP, vk_user_id="20", vk_ts=int(time.time()))
+    raw = urlencode(sorted(args.items()))
+    mac = hmac.new(b"test", raw.encode(), hashlib.sha256).digest()
+    signed = raw + "&sign=" + base64.urlsafe_b64encode(mac).decode().strip("=")
+    key = "A" * 22
+    for bad in ("", signed.replace("user_id=20", "user_id=21")):
+        with pytest.raises(PermissionError):
+            server.vote_request(key, bad, None, tmp_path, 42)
+    for payload in ({"user_id": 22, "choice": "yes", "expected": None},
+                    {"choice": "close", "expected": None}, {}):
+        with pytest.raises(ValueError):
+            server.vote_request(key, signed, payload, tmp_path, 42)
+    with pytest.raises(ValueError):
+        server.vote_request("latest", signed, None, tmp_path, 42)

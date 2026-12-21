@@ -165,10 +165,18 @@
       .tabs { gap: 13px; }
       .kit { gap: 4px; }
     }
+    #signup header { padding-right: 104px; }
+    #signup .pitch { padding-block: 22px; }
+    #signup h2 { font-size: 23px; margin: 0 0 6px; overflow-wrap: anywhere; }
+    #attending { color: var(--mint); font-weight: 600; }
+    #reply { display: flex; gap: 10px; margin-top: 20px; }
+    #reply button, #retry-vote { flex: 1; font-size: 16px; min-height: 50px; }
+    #retry-vote { margin-top: 14px; width: 100%; }
+    #vote-note:not(:empty) { margin-top: 12px; color: #d4e7eb; }
   </style>
 </head>
 <body>
-<main>
+<main hidden>
   <header>
     <div>
       <h1>Турнир дня</h1>
@@ -236,6 +244,27 @@
   <div class="panel" id="squads" hidden></div>
   <button id="finish-cup" hidden>Завершить турнир</button>
   <button id="reopen-cup" hidden>Возобновить турнир</button>
+</main>
+<main id="signup" hidden>
+  <header>
+    <div>
+      <h1>Сбор на футбол</h1>
+      <p id="game-date" class="secondary"></p>
+    </div>
+  </header>
+  <section class="pitch" aria-labelledby="vote-title">
+    <div role="status" aria-live="polite" aria-atomic="true">
+      <h2 id="vote-title">Загружаем опрос…</h2>
+      <p id="attending"></p>
+      <p id="vote-note"></p>
+    </div>
+    <div id="reply" hidden>
+      <button class="primary" id="yes-vote">Иду</button>
+      <button class="neutral" id="no-vote">Не иду</button>
+      <button class="neutral" id="undo-vote" hidden>Отменить голос</button>
+    </div>
+    <button class="primary" id="retry-vote" hidden>Проверить голос</button>
+  </section>
 </main>
 <dialog id="editor" aria-labelledby="edit-title">
   <h2 id="edit-title"></h2>
@@ -358,6 +387,7 @@ async function sync(kind, next, message) {
 const localTrial = location.protocol === "file:";
 let ownerPreview = false;
 async function startTrial() {
+  document.querySelector("main").hidden = false;
   if (window.localPreview) {
     teams.forEach((team, i) => { team.players = window.localPreview.players[i]; });
     renderSquads();
@@ -767,7 +797,79 @@ window.addEventListener("storage", event => {
 window.addEventListener("pageshow", event => {
   if (event.persisted && localTrial && !demo) load();
 });
-if (demo) {
+const voteKey = new URLSearchParams(location.hash.slice(1)).get("vote");
+let myVote = null;
+async function openVote(choice = null) {
+  if (busy) return;
+  busy = true;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 15000);
+  const title = el("vote-title"), note = el("vote-note"), count = el("attending");
+  const buttons = el("signup").querySelectorAll("button");
+  buttons.forEach(button => button.disabled = true);
+  el("retry-vote").hidden = true;
+  note.textContent = choice ? "Сохраняем ответ…" : "";
+  try {
+    const res = await fetch(api + "?vote=" + encodeURIComponent(voteKey), {
+      method: choice ? "POST" : "GET", credentials: "omit", referrerPolicy: "no-referrer",
+      headers: {"X-VK-Launch": launch, "Content-Type": "application/json"},
+      body: choice ? JSON.stringify({choice, expected:myVote}) : undefined,
+      signal: controller.signal
+    });
+    el("reply").hidden = true;
+    count.textContent = note.textContent = "";
+    if (res.status === 403) {
+      title.textContent = "Открой ссылку заново во ВКонтакте";
+      return;
+    }
+    if (res.status === 400) {
+      title.textContent = "Ссылка на опрос неполная";
+      return;
+    }
+    if (!res.ok && res.status !== 409) throw Error();
+    const data = await res.json();
+    if (data.closed) {
+      title.textContent = "Голосование завершено";
+      return;
+    }
+    if (!data.date || !Number.isInteger(data.total) || ![null,"yes","no"].includes(data.choice)) {
+      throw Error();
+    }
+    el("game-date").textContent = new Date(data.date + "T12:00:00Z").toLocaleDateString(
+      "ru-RU", {weekday:"long", day:"numeric", month:"long", timeZone:"UTC"});
+    myVote = data.choice;
+    title.textContent = myVote ? (myVote === "yes" ? "Ты идёшь на игру" : "Ты не идёшь")
+      : data.question;
+    count.textContent = "В составе: " + data.total;
+    if (data.conflict) note.textContent = "Ответ уже изменился. Показан текущий выбор.";
+    else if (choice === "cancel") note.textContent = "Голос отменён.";
+    el("yes-vote").hidden = el("no-vote").hidden = !!myVote;
+    el("undo-vote").hidden = !myVote;
+    el("reply").hidden = false;
+  } catch {
+    el("reply").hidden = true;
+    count.textContent = note.textContent = "";
+    title.textContent = choice ? "Не удалось подтвердить голос" : "Не удалось загрузить опрос";
+    el("retry-vote").textContent = choice ? "Проверить голос" : "Повторить";
+    el("retry-vote").hidden = false;
+  } finally {
+    clearTimeout(timer);
+    busy = false;
+    buttons.forEach(button => button.disabled = false);
+  }
+}
+if (voteKey !== null) {
+  document.title = "Сбор на футбол";
+  el("signup").hidden = false;
+  el("yes-vote").onclick = () => openVote("yes");
+  el("no-vote").onclick = () => openVote("no");
+  el("undo-vote").onclick = () => openVote("cancel");
+  el("retry-vote").onclick = () => openVote();
+  window.addEventListener("hashchange", () => location.reload());
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) openVote(); });
+  openVote();
+} else if (demo) {
+  document.querySelector("main").hidden = false;
   document.title = "Турнир дня · Демо";
   el("cup-date").textContent = "Демо · Сброс при обновлении";
   teams.forEach((team, i) => {
@@ -784,7 +886,7 @@ else {
   main.before(el("error"));
   main.hidden = true;
   window.addEventListener("hashchange", () => {
-    if (requestedCup() !== cup) location.reload();
+    if (requestedCup() !== cup || new URLSearchParams(location.hash.slice(1)).has("vote")) location.reload();
   });
   sync();
   document.addEventListener("visibilitychange", () => { if (!document.hidden) sync(); });
