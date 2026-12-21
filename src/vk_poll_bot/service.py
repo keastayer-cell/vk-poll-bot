@@ -344,13 +344,6 @@ class PollService:
         else:
             heading = "🏁 Голосование завершено"
         lines = [heading, f"📅 {date_text}", "", *roster, "", progress]
-        if poll.get("is_open"):
-            poll_id = poll["poll_id"]
-            lines.extend([
-                "", "Голосование вне беседы:",
-                f"https://vk.me/club{self.settings.group_id}?ref=vote_{poll_id}",
-                f"Если кнопки не появились, напишите боту /vote {poll_id}",
-            ])
         return "\n".join(lines)
 
     async def _replace_pinned_message(

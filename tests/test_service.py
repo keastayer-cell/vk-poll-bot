@@ -280,8 +280,12 @@ def test_shared_poll_votes_use_original_poll(tmp_path):
         bot, api = make_service(tmp_path)
         await bot.create_poll("2026-09-24")
         poll_id = bot.poll["poll_id"]
-        assert f"ref=vote_{poll_id}" in api.sent[0][1]
-        assert f"/vote {poll_id}" in api.sent[0][1]
+        await bot.restore_active_poll()
+        for card in (api.sent[0][1], api.edited[-1][3]):
+            assert "Голосование вне беседы" not in card
+            assert "vk.me/" not in card
+            assert "/vote" not in card
+            assert poll_id not in card
         api.names[20] = "Приглашённый Игрок"
 
         async def vote(peer, choice, key=poll_id):
