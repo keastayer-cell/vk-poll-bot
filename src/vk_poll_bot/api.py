@@ -34,6 +34,26 @@ class SentMessage:
     random_id: int = 0
 
 
+def _message_fields(text: str, footer_url: str | None) -> dict:
+    """Link the final line, using VK's UTF-16 offsets even after emoji in the roster."""
+    if not footer_url:
+        return {"message": text}
+    prefix, separator, label = text.rpartition("\n")
+    if not label:
+        raise ValueError("Empty link label")
+    item = {
+        "type": "url",
+        "offset": len((prefix + separator).encode("utf-16-le")) // 2,
+        "length": len(label.encode("utf-16-le")) // 2,
+        "url": footer_url,
+    }
+    return {
+        "message": text,
+        "format_data": json.dumps({"version": 1, "items": [item]}),
+        "dont_parse_links": 1,
+    }
+
+
 class VkApiClient:
     def __init__(
         self,
@@ -75,14 +95,15 @@ class VkApiClient:
         )
 
     async def send_message(
-        self, peer_id: int, text: str, keyboard: str | None = None
+        self, peer_id: int, text: str, keyboard: str | None = None,
+        *, footer_url: str | None = None,
     ) -> SentMessage:
         random_id = secrets.randbelow(2_147_483_647) + 1
         response = await self.call(
             "messages.send",
             peer_ids=str(peer_id),
             random_id=random_id,
-            message=text,
+            **_message_fields(text, footer_url),
             keyboard=keyboard,
             group_id=self.group_id,
         )
@@ -110,6 +131,7 @@ class VkApiClient:
         text: str,
         keyboard: str | None = None,
         *,
+        footer_url: str | None = None,
         message_id: int = 0,
         conversation_message_id: int = 0,
     ) -> None:
@@ -119,7 +141,7 @@ class VkApiClient:
             peer_id=peer_id,
             message_id=message_id or None,
             cmid=cmid or None,
-            message=text,
+            **_message_fields(text, footer_url),
             keyboard=keyboard,
             group_id=self.group_id,
         )

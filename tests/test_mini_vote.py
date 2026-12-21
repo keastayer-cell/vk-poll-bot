@@ -20,7 +20,10 @@ def test_shared_mini_vote(tmp_path):
         poll = bot.poll
         key = vote_key(poll["poll_id"])
         assert len(key) == 22
-        assert api.sent[0][1].splitlines()[-1] == f"Проголосовать: {vote_url(poll)}"
+        label = "↪ Переслали опрос?  Открыть →"
+        assert api.sent[0][1].splitlines()[-1] == label
+        assert "https://" not in api.sent[0][1]
+        assert api.sent_links[0] == vote_url(poll)
         assert "/vote" not in api.sent[0][1] and poll["poll_id"] not in api.sent[0][1]
         assert json.loads(api.sent[0][2])["buttons"][0][0]["action"]["label"] == "✅ ИДУ"
 
@@ -36,7 +39,12 @@ def test_shared_mini_vote(tmp_path):
         assert a["total"] == 1 and b["conflict"] and b["choice"] == "yes"
         assert len(poll["voters"]) == 1 and "20" in bot.state["players"]
         assert api.edited[-1][:2] == (bot.settings.peer_id, poll["message_id"])
-        assert api.edited[-1][3].endswith(vote_url(poll))
+        assert api.edited[-1][3].endswith(label)
+        assert api.edited_links[-1] == vote_url(poll)
+        poll["show_roster"] = True
+        await bot._refresh_poll_message()
+        assert api.edited[-1][3].endswith(label)
+        assert api.edited_links[-1] == vote_url(poll)
         assert (await request("cancel", "no"))["conflict"]
         assert (await request("cancel", "yes"))["choice"] is None
         await bot.handle_vote_event({"object": {
@@ -51,7 +59,8 @@ def test_shared_mini_vote(tmp_path):
             await request("other")
         poll["is_open"] = False
         assert (await request("cancel", "no")) == {"closed": True}
-        assert "vk.ru/app" not in bot.render_poll()
+        await bot._refresh_poll_message()
+        assert label not in api.edited[-1][3] and api.edited_links[-1] is None
         await bot.create_poll("2026-12-21", force=True)
         assert (await request("yes")) == {"closed": True}
         assert not bot.poll["voters"]

@@ -286,6 +286,11 @@ class PollService:
                     self.settings.peer_id, f"Новое распределение пока невозможно. {text}"
                 )
 
+    def _poll_links(self, poll: dict) -> dict[str, str]:
+        if self.mini_vote_enabled and poll.get("is_open"):
+            return {"footer_url": vote_url(poll)}
+        return {}
+
     def render_poll(self, poll: dict | None = None) -> str:
         poll = poll or self.poll
         if poll is None:
@@ -346,8 +351,8 @@ class PollService:
         else:
             heading = "🏁 Голосование завершено"
         lines = [heading, f"📅 {date_text}", "", *roster, "", progress]
-        if self.mini_vote_enabled and poll.get("is_open"):
-            lines.append(f"Проголосовать: {vote_url(poll)}")
+        if self._poll_links(poll):
+            lines.append("↪ Переслали опрос?  Открыть →")
         return "\n".join(lines)
 
     async def _replace_pinned_message(
@@ -409,6 +414,7 @@ class PollService:
             keyboard,
             message_id=message_id,
             conversation_message_id=conversation_message_id,
+            **self._poll_links(poll),
         )
 
     async def repair_poll_buttons(self, reply_peer_id: int) -> None:
@@ -477,6 +483,7 @@ class PollService:
                 self.settings.peer_id,
                 self.render_poll(poll),
                 poll_keyboard(target_date, poll_id=poll["poll_id"]),
+                **self._poll_links(poll),
             )
             poll["message_id"] = sent_message.message_id
             poll["conversation_message_id"] = sent_message.conversation_message_id

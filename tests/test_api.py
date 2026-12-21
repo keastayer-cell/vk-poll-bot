@@ -1,4 +1,5 @@
 import asyncio
+import json
 from urllib.parse import parse_qs
 
 import httpx
@@ -148,5 +149,35 @@ def test_send_message_keeps_conversation_message_id() -> None:
             assert sent.message_id == 0
             assert sent.conversation_message_id == 42
             assert sent.random_id > 0
+
+    asyncio.run(scenario())
+
+
+def test_vk_footer_link_on_send_and_edit():
+    label = "↪ Переслали опрос?  Открыть →"
+    url = "https://vk.ru/app54969294#vote=AAAAAAAAAAAAAAAAAAAAAA"
+
+    async def handler(request):
+        params = parse_qs(request.content.decode())
+        message = params["message"][0]
+        if message.endswith(label):
+            assert url not in message and params["dont_parse_links"] == ["1"]
+            assert params["keyboard"] == ["keyboard"]
+            item, = json.loads(params["format_data"][0])["items"]
+            assert item["type"] == "url" and item["url"] == url
+            start = item["offset"] * 2
+            end = start + item["length"] * 2
+            assert message.encode("utf-16-le")[start:end].decode("utf-16-le") == label
+        else:
+            assert "format_data" not in params and "dont_parse_links" not in params
+        return httpx.Response(200, json={"response": 42})
+
+    async def scenario():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            api = VkApiClient("token", 123, client=client)
+            await api.send_message(20, "⚽ Игра\n" + label, "keyboard", footer_url=url)
+            await api.edit_message(20, "📅 Игра\n🧤 10 / 10\n" + label, "keyboard",
+                                   message_id=42, footer_url=url)
+            await api.edit_message(20, "🏁 Голосование завершено", message_id=42)
 
     asyncio.run(scenario())

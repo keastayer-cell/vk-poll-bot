@@ -7,6 +7,8 @@ from vk_poll_bot.api import SentMessage
 class FakeApi:
     def __init__(self):
         self.sent = []
+        self.sent_links = []
+        self.edited_links = []
         self.edited = []
         self.deleted = []
         self.pinned = []
@@ -15,7 +17,8 @@ class FakeApi:
         self.names = {}
         self.next_message_id = 100
 
-    async def send_message(self, peer_id, text, keyboard=None):
+    async def send_message(self, peer_id, text, keyboard=None, *, footer_url=None):
+        self.sent_links.append(footer_url)
         self.sent.append((peer_id, text, keyboard))
         self.next_message_id += 1
         return SentMessage(message_id=self.next_message_id, random_id=self.next_message_id + 1000)
@@ -28,7 +31,9 @@ class FakeApi:
         *,
         message_id=0,
         conversation_message_id=0,
+        footer_url=None,
     ):
+        self.edited_links.append(footer_url)
         self.edited.append((peer_id, message_id, conversation_message_id, text, keyboard))
 
     async def pin_message(self, peer_id, *, message_id=0, conversation_message_id=0):
